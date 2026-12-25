@@ -69,14 +69,11 @@ export function parseCasErrorBody(body: unknown, status: number, path: string): 
 /**
  * 三个 service 的回调地址。必须与后端配置字节级一致，否则 serviceValidate 拒绝 ticket。
  * - app：换 JWT 用，对应后端 CAMPUS_SERVICE_APP。WebView 不真的加载它，拦到 ticket 就返回 false。
- *         生产用默认值；本地联调通过 EXPO_PUBLIC_CAS_SERVICE_APP 指向本地后端。
  * - portal：#4 画像。注意尾斜杠，与 CAS 实际 302 落点一致。
  * - edu：#4 课表。**必须 http**，https 签出的 ticket 后端消费会 500。
  */
-const DEFAULT_CAS_SERVICE_APP = 'https://oa-reader-backend.unself.cn/api/auth/cas/app';
-
 export const CAS_SERVICE_URLS = {
-  app: process.env.EXPO_PUBLIC_CAS_SERVICE_APP || DEFAULT_CAS_SERVICE_APP,
+  app: 'https://oa-reader-backend.unself.cn/api/auth/cas/app',
   portal: 'https://my.stu.edu.cn/v3/',
   edu: 'http://jw.stu.edu.cn/',
 } satisfies Record<CasService, string>;
