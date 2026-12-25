@@ -35,10 +35,15 @@
     },
     "web": {
       "output": "static",
-      "favicon": "./assets/images/icon.png"
+      "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
-      "expo-router",
+      [
+        "expo-router",
+        {
+          "asyncRoutes": "production"
+        }
+      ],
       "expo-notifications",
       [
         "expo-splash-screen",

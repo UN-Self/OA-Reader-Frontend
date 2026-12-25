@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { CaretRight, ShieldCheck } from '@/components/icons';
 import { useRouter } from 'expo-router';
 
 import { AmbientBackground } from '@/components/ambient-background';
@@ -23,7 +23,7 @@ import { setAuthToken } from '@/hooks/use-auth-token';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { usePalette } from '@/hooks/use-palette';
 import { exchangeCasTicket } from '@/services/auth';
-import { buildCasLoginUrl, CasError } from '@/services/cas';
+import { buildCasLoginUrl, CasError, type CasErrorCode } from '@/services/cas';
 import { finishReauthSuccess } from '@/services/reauth';
 import { setUserProfileRaw } from '@/storage/auth-storage';
 
@@ -78,9 +78,15 @@ export default function LoginScreenWeb() {
   const exchangingRef = useRef(false);
 
   // CAS 回调落地：后端把 ticket 放在 fragment 里 302 回来，这里换成 JWT。
+  // 内联脚本已在 HTML 到达时发起换票并写入 localStorage，这里等待同一个 Promise；
+  // 只有在没有内联脚本结果时，才走旧的 hash ticket POST 兜底。
   useEffect(() => {
-    const ticket = takeTicketFromHash();
-    if (!ticket || exchangingRef.current) {
+    if (exchangingRef.current) {
+      return;
+    }
+    const inlineExchange = typeof window !== 'undefined' ? window.__oarCasExchange : undefined;
+    const ticket = inlineExchange ? null : takeTicketFromHash();
+    if (!inlineExchange && !ticket) {
       return;
     }
     exchangingRef.current = true;
@@ -88,10 +94,23 @@ export default function LoginScreenWeb() {
 
     void (async () => {
       try {
-        const result = await exchangeCasTicket(ticket);
-        await setUserProfileRaw(JSON.stringify(result.user || {}));
+        let accessToken: string;
+        let user: unknown;
+        if (inlineExchange) {
+          const result = await inlineExchange;
+          if (!result.ok) {
+            throw new CasError(result.code as CasErrorCode, 'inline CAS ticket exchange failed');
+          }
+          accessToken = result.data.access_token;
+          user = result.data.user;
+        } else {
+          const result = await exchangeCasTicket(ticket!);
+          accessToken = result.access_token;
+          user = result.user;
+        }
+        await setUserProfileRaw(JSON.stringify(user || {}));
         resetFavorites();
-        await setAuthToken(result.access_token);
+        await setAuthToken(accessToken);
         finishReauthSuccess();
         router.replace('/(tabs)');
       } catch (err) {
@@ -120,7 +139,7 @@ export default function LoginScreenWeb() {
                 <View style={styles.logoBox}>
                   <View style={styles.logoInner}>
                     <Image
-                      source={require('../assets/images/icon.png')}
+                      source={require('../assets/images/icon-web.png')}
                       style={styles.logoImage}
                       resizeMode="contain"
                     />
@@ -154,7 +173,7 @@ export default function LoginScreenWeb() {
                     ]}>
                     <Text style={styles.loginButtonText}>前往学校认证</Text>
                     <View style={styles.loginButtonIcon}>
-                      <MaterialCommunityIcons name="chevron-right" size={22} color={palette.gold400} />
+                      <CaretRight size={22} color={palette.gold400} />
                     </View>
                   </Pressable>
                 )}
@@ -162,7 +181,7 @@ export default function LoginScreenWeb() {
                 {!!error && <Text style={styles.errorText}>{error}</Text>}
 
                 <View style={styles.secureRow}>
-                  <MaterialCommunityIcons name="shield-check" size={14} color={palette.gold500} />
+                  <ShieldCheck size={14} color={palette.gold500} />
                   <Text style={styles.secureText}>ENTERPRISE SECURE</Text>
                 </View>
               </View>

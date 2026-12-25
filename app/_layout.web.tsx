@@ -59,7 +59,7 @@ export default function RootLayout() {
     let manifestObjectUrl: string | null = null;
 
     try {
-      const iconHref = Asset.fromModule(require('../assets/images/icon.png')).uri;
+      const iconHref = Asset.fromModule(require('../assets/images/icon-web.png')).uri;
       setLink('oareader-apple-touch-icon', 'apple-touch-icon', iconHref);
       setLink('oareader-icon', 'icon', iconHref);
 
@@ -71,8 +71,8 @@ export default function RootLayout() {
         background_color: '#ffffff',
         theme_color: '#ffffff',
         icons: [
-          { src: iconHref, sizes: '1024x1024', type: 'image/png', purpose: 'any' },
-          { src: iconHref, sizes: '1024x1024', type: 'image/png', purpose: 'maskable' },
+          { src: iconHref, sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: iconHref, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       };
 
