@@ -107,6 +107,22 @@ export function buildCasLoginUrl(service: CasService, silent = false) {
 }
 
 /**
+ * 快速判断 URL 是否「可能是」某个 service 的回调。
+ * 
+ * Android 的 onShouldStartLoadWithRequest 是同步钩子走异步桥，JS 超过 250ms 没回就默认放行。
+ * 这里只用字符串前缀，不走 URL 解析，保证在超时内返回；命中后再用 parseCasCallback 严格比对。
+ */
+export function mightBeCasCallback(url: string): boolean {
+  // 所有 service 的 origin（protocol//host[:port]），拼成前缀。CAS 登录页和其他第三方请求会在第一个字符就不匹配。
+  for (const identity of Object.values(SERVICE_IDENTITIES)) {
+    if (identity && url.startsWith(identity)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * 识别 CAS 回调：URL 是否落在三个 service 之一上。
  *
  * - 落在某个 service 上且带 ticket → { kind: 'ticket', ticket, service }

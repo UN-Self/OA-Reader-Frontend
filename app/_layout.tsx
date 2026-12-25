@@ -8,6 +8,7 @@ import 'react-native-reanimated';
 import { useAuthTokenState } from '@/hooks/use-auth-token';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { SilentReAuth } from '@/components/silent-re-auth';
+import { BootSplash } from '@/components/boot-splash';
 import { shouldHoldRoute, subscribeReauth } from '@/services/reauth';
 import { registerNotificationTaskIfEnabled } from '@/notifications/notification-task';
 
@@ -19,6 +20,15 @@ export default function RootLayout() {
   // 订阅续期/登出状态：ready 或 pending 变化时守卫需要重新判断。
   const [, setReauthTick] = useState(0);
   useEffect(() => subscribeReauth(() => setReauthTick((n) => n + 1)), []);
+  // 订阅回调只是触发重渲染；真正的判断在渲染时读。
+  // hold 只在冷启动时需要盖 splash（首屏是 (tabs)/index 的空白壳）；
+  // 使用中 JWT 过期导致的续期不遮页面，用户正在看的页面保持可见，请求靠 waitForReauth 等结果。
+  const [hadTokenInSession, setHadTokenInSession] = useState(false);
+  useEffect(() => {
+    if (token) setHadTokenInSession(true);
+  }, [token]);
+  const holding = !isLoading && !token && segments[0] !== 'login' && shouldHoldRoute();
+  const showSplash = holding && !hadTokenInSession;
 
   useEffect(() => {
     registerNotificationTaskIfEnabled();
@@ -58,6 +68,7 @@ export default function RootLayout() {
             }}
           />
         </Stack>
+        {showSplash ? <BootSplash /> : null}
         <StatusBar style="auto" />
       </ThemeProvider>
     </GestureHandlerRootView>

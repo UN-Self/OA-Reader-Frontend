@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 
-import { CAS_BASE_URL, buildCasLoginUrl, parseCasCallback } from '@/services/cas';
+import { CAS_BASE_URL, buildCasLoginUrl, mightBeCasCallback, parseCasCallback } from '@/services/cas';
 import type { CasService } from '@/types/cas';
 import { usePalette } from '@/hooks/use-palette';
 import type { Palette } from '@/constants/palette';
@@ -89,6 +89,12 @@ export const CasWebView = forwardRef<CasWebViewHandle, CasWebViewProps>(function
   }, []);
 
   const evaluateRequest = useCallback((url: string): boolean => {
+    // 先用字符串前缀快速排除（Android 拦截钩子有 250ms 超时，JS 慢了会默认放行），
+    // 只有可能是 service 回调的 URL 才走严格的 URL 解析比对。
+    if (!mightBeCasCallback(url)) {
+      return true;
+    }
+
     const result = parseCasCallback(url);
     if (!result) {
       return true;
@@ -116,15 +122,26 @@ export const CasWebView = forwardRef<CasWebViewHandle, CasWebViewProps>(function
   }, [navigate]);
 
   const onShouldStartLoadWithRequest = useCallback(
-    (req: { url: string; isTopFrame: boolean }) =>
-      // 必须过滤 iframe 导航，否则 CAS 登录页里的 iframe 也会被拦。
-      req.isTopFrame ? evaluateRequest(req.url) : true,
+    // iOS 会带 isTopFrame；Android 的阻塞路径（shouldOverrideUrlLoading，直接事件不带包数据）
+    // 只给 url / lockIdentifier，**没有 isTopFrame 字段**（undefined）。
+    // 所以只在明确为 false（iOS 的 iframe）时跳过，不能写 req.isTopFrame ? ... : true
+    // ——那会让 Android 每次都当成非顶层而放行。
+    (req: { url: string; isTopFrame?: boolean }) =>
+      req.isTopFrame === false ? true : evaluateRequest(req.url),
     [evaluateRequest]
   );
 
   const onNavigationStateChange = useCallback((e: WebViewNavigation) => {
     setCurrentHost(safeHostname(e.url));
-  }, []);
+    // 兜底：Android 的 onShouldStartLoadWithRequest 走异步桥，JS 超过 250ms 没回就默认放行，
+    // WebView 会真的导航到 service 地址。导航完成时 URL 里 ticket 还在（后端 stub 不验票），
+    // 这里再检查一次；evaluateRequest 对同一 ticket 去重，两条路径都命中也只回调一次。
+    // Android 上本回调由 doUpdateVisitedHistory 触发，iframe 导航不会进来，不用过滤 isTopFrame。
+    const result = parseCasCallback(e.url);
+    if (result?.kind === 'ticket' && lastTicketRef.current !== result.ticket) {
+      evaluateRequest(e.url);
+    }
+  }, [evaluateRequest]);
 
   // 内部错误状态 + 对外 onError 回调，两者都触发。
   const handleLoadError = useCallback(() => {
@@ -169,6 +186,10 @@ export const CasWebView = forwardRef<CasWebViewHandle, CasWebViewProps>(function
           <Text style={[styles.errorDetail, { color: palette.stone500 }]}>
             {error.status ? `服务器返回 ${error.status}` : '网络异常，请稍后重试'}
           </Text>
+          {/* 失败态也要能退出去，否则 WebView 已经不在了，系统返回键直接退出 App。 */}
+          <Pressable onPress={onClose} style={styles.backButton}>
+            <Text style={styles.backButtonText}>返回登录页</Text>
+          </Pressable>
         </View>
       ) : (
         <WebView
@@ -258,6 +279,18 @@ function createStyles(palette: Palette) {
     },
     errorDetail: {
       fontSize: 13,
+    },
+    backButton: {
+      marginTop: 18,
+      paddingVertical: 10,
+      paddingHorizontal: 24,
+      borderRadius: 22,
+      backgroundColor: palette.stone900,
+    },
+    backButtonText: {
+      color: palette.gold50,
+      fontSize: 14,
+      fontWeight: '700',
     },
   });
 }
