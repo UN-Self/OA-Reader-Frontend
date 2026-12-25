@@ -26,10 +26,24 @@ export async function parseApiErrorMessage(response: Response, fallbackLabel: st
 
 export async function authenticatedFetch(url: string, options?: RequestInit): Promise<Response> {
   const response = await fetch(url, options);
-  if (response.status === 401) {
-    const { clearAuthToken } = await import('@/hooks/use-auth-token');
-    await clearAuthToken();
+  if (response.status !== 401) {
+    return response;
+  }
+
+  // JWT 过期：根布局的 SilentReAuth 会在 token 变空后自动走 gateway 续期，这里只等它结束。
+  // 续期成功就带新 token 重放一次；失败则保持旧行为（清 token，让守卫送去登录页）。
+  const { clearAuthToken } = await import('@/hooks/use-auth-token');
+  const { waitForReauth } = await import('@/services/reauth');
+  const { getAccessToken } = await import('@/storage/auth-storage');
+  await clearAuthToken();
+
+  const reauthed = await waitForReauth();
+  const nextToken = reauthed ? await getAccessToken() : null;
+  if (!nextToken) {
     throw new Error('登录已过期，请重新登录');
   }
-  return response;
+
+  const headers = new Headers(options?.headers);
+  headers.set('Authorization', `Bearer ${nextToken}`);
+  return fetch(url, { ...options, headers });
 }

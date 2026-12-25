@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 import { getApiBaseUrl } from '@/services/api';
 import { clearAuthStorage, getAccessToken } from '@/storage/auth-storage';
 import { setAuthToken } from '@/hooks/use-auth-token';
+import { markLoggedOut } from '@/services/reauth';
 import {
   getLastSince,
   getNextAllowedAt,
@@ -167,6 +168,7 @@ TaskManager.defineTask(TASK_NAME, async () => {
 
     if (resp.status === 401) {
       await notifyAuthExpired();
+      await markLoggedOut();
       await clearAuthStorage();
       await setAuthToken(null);
       await setNextAllowedAt(buildNextAllowedAt(nowMs));

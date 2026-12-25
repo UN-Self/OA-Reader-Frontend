@@ -41,6 +41,7 @@ import { useUserProfile } from '@/hooks/use-user-profile';
 import { setAuthToken } from '@/hooks/use-auth-token';
 import { clearAllArticleCache } from '@/storage/article-storage';
 import { clearAuthStorage } from '@/storage/auth-storage';
+import { markLoggedOut } from '@/services/reauth';
 import { removeItem } from '@/storage/universal-storage';
 import { getThemePreference, setThemePreference, type ThemePreference } from '@/storage/theme-storage';
 import { disableNotifications } from '@/notifications/notification-task';
@@ -165,6 +166,7 @@ export default function SettingsScreen() {
   }, [isVipActive, isVipExpired, styles]);
 
   const handleLogout = useCallback(async () => {
+    await markLoggedOut();
     await clearAuthStorage();
     resetFavorites();
     await removeItem('ai_chat_history.v1');

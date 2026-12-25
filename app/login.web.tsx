@@ -1,4 +1,4 @@
-﻿import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -20,11 +19,49 @@ import { LoginShellCard } from '@/components/web/login-shell-card';
 import type { Palette } from '@/constants/palette';
 import { shadows } from '@/constants/shadows';
 import { resetFavorites } from '@/hooks/use-favorites';
-import { getApiBaseUrl } from '@/services/api';
 import { setAuthToken } from '@/hooks/use-auth-token';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { usePalette } from '@/hooks/use-palette';
+import { exchangeCasTicket } from '@/services/auth';
+import { buildCasLoginUrl, CasError } from '@/services/cas';
+import { finishReauthSuccess } from '@/services/reauth';
 import { setUserProfileRaw } from '@/storage/auth-storage';
+
+/** 学校 CAS 登录地址。全部来自代码里写死的常量，不含任何用户输入（见 services/cas.ts）。 */
+const CAS_LOGIN_URL = buildCasLoginUrl('app');
+
+/**
+ * 从 location.hash 里取 ticket 并立刻清掉 fragment。
+ * ticket 一次性、TTL 约 10 秒：留在地址栏里会让刷新 / 回退再 POST 一次废票，也会进浏览器历史。
+ */
+function takeTicketFromHash(): string | null {
+  if (typeof window === 'undefined') return null;
+  const hash = window.location.hash;
+  if (!hash) return null;
+  const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+  const ticket = params.get('ticket')?.trim() ?? '';
+  // 不留 fragment；用 replaceState 避免在历史里多出一条带 ticket 的记录
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  return ticket || null;
+}
+
+function describeAuthError(err: unknown): string {
+  if (err instanceof CasError) {
+    switch (err.code) {
+      case 'user_not_allowed':
+        return '当前账号暂不可登录，请联系管理员';
+      case 'service_mismatch':
+        return '登录服务配置异常，请联系管理员';
+      case 'cas_unavailable':
+        return '学校认证服务暂不可用，请稍后重试';
+      case 'ticket_invalid':
+        return '登录已失效，请重新登录';
+      default:
+        return '登录失败，请稍后重试';
+    }
+  }
+  return '登录失败，请稍后重试';
+}
 
 export default function LoginScreenWeb() {
   const router = useRouter();
@@ -35,44 +72,40 @@ export default function LoginScreenWeb() {
   const styles = useMemo(() => createStyles(palette, colorScheme, isCompact), [palette, colorScheme, isCompact]);
   const isDark = colorScheme === 'dark';
 
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const apiBaseUrl = getApiBaseUrl();
+  const [isExchanging, setIsExchanging] = useState(false);
+  // 严格模式下 effect 会跑两次，保证一张 ticket 只换一次
+  const exchangingRef = useRef(false);
 
-  const handleLogin = async () => {
-    if (!username.trim() || !password) {
-      setError('请输入账号和密码');
+  // CAS 回调落地：后端把 ticket 放在 fragment 里 302 回来，这里换成 JWT。
+  useEffect(() => {
+    const ticket = takeTicketFromHash();
+    if (!ticket || exchangingRef.current) {
       return;
     }
+    exchangingRef.current = true;
+    setIsExchanging(true);
 
-    setError('');
-    setIsSubmitting(true);
-
-    try {
-      const resp = await fetch(`${apiBaseUrl}/auth/token`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: username.trim(), password }),
-      });
-
-      const data = await resp.json();
-      if (!resp.ok) {
-        setError(data?.error || '登录失败，请检查账号或密码');
-        return;
+    void (async () => {
+      try {
+        const result = await exchangeCasTicket(ticket);
+        await setUserProfileRaw(JSON.stringify(result.user || {}));
+        resetFavorites();
+        await setAuthToken(result.access_token);
+        finishReauthSuccess();
+        router.replace('/(tabs)');
+      } catch (err) {
+        console.error('[Login Web] CAS ticket 换 JWT 失败:', err);
+        setError(describeAuthError(err));
+      } finally {
+        setIsExchanging(false);
       }
+    })();
+  }, [router]);
 
-      await setUserProfileRaw(JSON.stringify(data.user || {}));
-      resetFavorites();
-      await setAuthToken(data.access_token || null);
-      router.replace('/(tabs)');
-    } catch (err) {
-      console.error('[Login Web] 登录异常:', err);
-      setError('网络异常，请稍后重试');
-    } finally {
-      setIsSubmitting(false);
-    }
+  // 整页跳转到学校 CAS。密码在学校页面输入，不经过我们。
+  const goToCas = () => {
+    window.location.assign(CAS_LOGIN_URL);
   };
 
   return (
@@ -102,70 +135,34 @@ export default function LoginScreenWeb() {
             }
             right={
               <View style={styles.formBlock}>
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>账号</Text>
-                  <View style={styles.inputShell}>
-                    <TextInput
-                      value={username}
-                      onChangeText={setUsername}
-                      placeholder="请输入账号"
-                      placeholderTextColor={isDark ? 'rgba(255,255,255,0.55)' : palette.stone300}
-                      autoCapitalize="none"
-                      style={styles.input}
-                    />
-                  </View>
-                </View>
+                <Text style={styles.noticeTitle}>使用校园账号登录</Text>
+                <Text style={styles.noticeBody}>
+                  将跳转到学校统一认证页面，密码由学校处理，OA-Reader 无法看到。
+                </Text>
 
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>密码</Text>
-                  <View style={styles.inputShell}>
-                    <TextInput
-                      value={password}
-                      onChangeText={setPassword}
-                      placeholder="请输入密码"
-                      placeholderTextColor={isDark ? 'rgba(255,255,255,0.55)' : palette.stone300}
-                      secureTextEntry
-                      style={styles.input}
-                    />
+                {isExchanging ? (
+                  <View style={styles.loadingRow}>
+                    <ActivityIndicator size="small" color={isDark ? palette.white : palette.gold400} />
+                    <Text style={styles.loadingText}>登录中...</Text>
                   </View>
-                </View>
-
-                <Pressable
-                  onPress={handleLogin}
-                  style={({ pressed }) => [
-                    styles.loginButton,
-                    isSubmitting && styles.loginButtonDisabled,
-                    pressed && styles.loginButtonPressed,
-                  ]}
-                  disabled={isSubmitting}
-                >
-                  {isSubmitting ? (
-                    <View style={styles.loadingRow}>
-                      <ActivityIndicator size="small" color={isDark ? palette.white : palette.gold400} />
-                      <Text style={styles.loginButtonText}>登录中...</Text>
+                ) : (
+                  <Pressable
+                    onPress={goToCas}
+                    style={({ pressed }) => [
+                      styles.loginButton,
+                      pressed && styles.loginButtonPressed,
+                    ]}>
+                    <Text style={styles.loginButtonText}>前往学校认证</Text>
+                    <View style={styles.loginButtonIcon}>
+                      <MaterialCommunityIcons name="chevron-right" size={22} color={palette.gold400} />
                     </View>
-                  ) : (
-                    <>
-                      <Text style={styles.loginButtonText}>登录</Text>
-                      <View style={styles.loginButtonIcon}>
-                        <MaterialCommunityIcons
-                          name="chevron-right"
-                          size={22}
-                          color={isDark ? palette.white : palette.gold400}
-                        />
-                      </View>
-                    </>
-                  )}
-                </Pressable>
+                  </Pressable>
+                )}
 
                 {!!error && <Text style={styles.errorText}>{error}</Text>}
 
                 <View style={styles.secureRow}>
-                  <Image
-                    source={require('../assets/images/icon.png')}
-                    style={styles.secureIcon}
-                    resizeMode="contain"
-                  />
+                  <MaterialCommunityIcons name="shield-check" size={14} color={palette.gold500} />
                   <Text style={styles.secureText}>ENTERPRISE SECURE</Text>
                 </View>
               </View>
@@ -241,33 +238,20 @@ function createStyles(colors: Palette, colorScheme: 'light' | 'dark', isCompact:
       textAlign: isCompact ? 'center' : 'left',
     },
     formBlock: {
-      gap: 18,
+      gap: 14,
     },
-    inputGroup: {
-      gap: 8,
-    },
-    inputLabel: {
-      fontSize: 16,
+    noticeTitle: {
+      fontSize: 18,
       fontWeight: '700',
-      color: isDark ? colors.stone900 : colors.imperial600,
-    },
-    inputShell: {
-      backgroundColor: isDark ? 'rgba(20, 19, 18, 0.92)' : '#f4f4f4',
-      borderRadius: 28,
-      borderWidth: 1,
-      borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.85)',
-      paddingHorizontal: 20,
-      paddingVertical: 4,
-      ...shadows.softSubtle,
-    },
-    input: {
-      height: 48,
-      fontSize: 16,
       color: colors.stone900,
-      fontWeight: '500',
+    },
+    noticeBody: {
+      fontSize: 14,
+      lineHeight: 22,
+      color: colors.stone600,
     },
     loginButton: {
-      marginTop: 8,
+      marginTop: 4,
       height: 64,
       backgroundColor: colors.stone900,
       borderRadius: 32,
@@ -283,14 +267,6 @@ function createStyles(colors: Palette, colorScheme: 'light' | 'dark', isCompact:
     loginButtonPressed: {
       transform: [{ scale: 0.98 }],
     },
-    loginButtonDisabled: {
-      opacity: 0.8,
-    },
-    loadingRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-    },
     loginButtonText: {
       color: isDark ? colors.white : colors.gold50,
       fontSize: 18,
@@ -304,6 +280,19 @@ function createStyles(colors: Palette, colorScheme: 'light' | 'dark', isCompact:
       alignItems: 'center',
       justifyContent: 'center',
     },
+    loadingRow: {
+      marginTop: 4,
+      height: 64,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 10,
+    },
+    loadingText: {
+      fontSize: 16,
+      fontWeight: '600',
+      color: colors.stone700,
+    },
     secureRow: {
       marginTop: 10,
       flexDirection: 'row',
@@ -311,11 +300,6 @@ function createStyles(colors: Palette, colorScheme: 'light' | 'dark', isCompact:
       justifyContent: 'center',
       gap: 8,
       opacity: 0.7,
-    },
-    secureIcon: {
-      width: 14,
-      height: 14,
-      borderRadius: 3,
     },
     secureText: {
       fontSize: 12,
