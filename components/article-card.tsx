@@ -1,7 +1,7 @@
 import React, { memo, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ArrowUpRight, Heart, Paperclip } from 'phosphor-react-native';
+import { ArrowUpRight, Heart, Paperclip } from '@/components/icons';
 
 import { shadows } from '@/constants/shadows';
 import type { Palette } from '@/constants/palette';

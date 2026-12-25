@@ -15,17 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import {
-  BellRinging,
-  CaretRight,
-  Code,
-  HeartStraight,
-  HouseSimple,
-  MoonStars,
-  Package,
-  PencilSimple,
-  SunDim,
-} from 'phosphor-react-native';
+import { BellRinging, CaretRight, Code, HeartStraight, HouseSimple, MoonStars, Package, PencilSimple, SunDim } from '@/components/icons';
 import Constants from 'expo-constants';
 
 import { AmbientBackground } from '@/components/ambient-background';

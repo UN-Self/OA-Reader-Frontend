@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
-import { BellRinging, CaretLeft } from 'phosphor-react-native';
+import { BellRinging, CaretLeft } from '@/components/icons';
 
 import { AmbientBackground } from '@/components/ambient-background';
 import { TopBar } from '@/components/top-bar';

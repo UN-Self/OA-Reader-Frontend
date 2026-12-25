@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { Gear, House, ListBullets } from 'phosphor-react-native';
+import { Gear, House, ListBullets } from '@/components/icons';
 
 import { shadows } from '@/constants/shadows';
 import type { Palette } from '@/constants/palette';

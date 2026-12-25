@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { Bell } from 'phosphor-react-native';
+import { Bell } from '@/components/icons';
 import { shadows } from '@/constants/shadows';
 import type { Palette } from '@/constants/palette';
 import { TOP_BAR_LAYOUT } from '@/constants/layout-metrics';

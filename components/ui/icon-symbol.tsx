@@ -1,18 +1,21 @@
+import type { SymbolViewProps, SymbolWeight } from 'expo-symbols';
+import type { ComponentProps } from 'react';
+import type { StyleProp, ViewStyle } from 'react-native';
 
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { SymbolWeight, SymbolViewProps } from 'expo-symbols';
-import { ComponentProps } from 'react';
-import { OpaqueColorValue, type StyleProp, type TextStyle } from 'react-native';
+import { CaretRight, Code, Gear, House, ListBullets } from '@/components/icons';
 
-type IconMapping = Record<SymbolViewProps['name'], ComponentProps<typeof MaterialIcons>['name']>;
-type IconSymbolName = keyof typeof MAPPING;
+type IconSymbolName = Extract<
+  SymbolViewProps['name'],
+  'house.fill' | 'list.bullet' | 'gearshape.fill' | 'chevron.left.forwardslash.chevron.right' | 'chevron.right'
+>;
 
-const MAPPING = {
-  'house.fill': 'home',
-  'list.bullet': 'format-list-bulleted',
-  'chevron.left.forwardslash.chevron.right': 'code',
-  'chevron.right': 'chevron-right',
-} as IconMapping;
+const MAPPING: Record<IconSymbolName, React.ComponentType<ComponentProps<typeof House>>> = {
+  'house.fill': House,
+  'list.bullet': ListBullets,
+  'gearshape.fill': Gear,
+  'chevron.left.forwardslash.chevron.right': Code,
+  'chevron.right': CaretRight,
+};
 
 export function IconSymbol({
   name,
@@ -22,9 +25,10 @@ export function IconSymbol({
 }: {
   name: IconSymbolName;
   size?: number;
-  color: string | OpaqueColorValue;
-  style?: StyleProp<TextStyle>;
+  color: string;
+  style?: StyleProp<ViewStyle>;
   weight?: SymbolWeight;
 }) {
-  return <MaterialIcons color={color} size={size} name={MAPPING[name]} style={style} />;
+  const Icon = MAPPING[name];
+  return <Icon color={color} size={size} style={style} />;
 }

@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ArrowClockwise, ArrowUp, Heart, X } from 'phosphor-react-native';
+import { ArrowClockwise, ArrowUp, Heart, X } from '@/components/icons';
 
 import { AmbientBackground } from '@/components/ambient-background';
 import { ArticleDetailSheet } from '@/components/article-detail-sheet';

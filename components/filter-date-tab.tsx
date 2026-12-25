@@ -1,7 +1,7 @@
 // OAP-app/components/filter-date-tab.tsx
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { CaretLeft, CaretRight } from 'phosphor-react-native';
+import { CaretLeft, CaretRight } from '@/components/icons';
 
 import { formatMonthLabel, formatDateRangeOption } from '@/utils/filter-helpers';
 

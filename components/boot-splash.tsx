@@ -3,7 +3,7 @@
 
 import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { ShieldCheck } from '@/components/icons';
 
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { usePalette } from '@/hooks/use-palette';
@@ -18,7 +18,7 @@ export function BootSplash() {
   return (
     <View style={styles.root}>
       <View style={styles.logoBox}>
-        <MaterialCommunityIcons name="shield-check" size={28} color={palette.gold50} />
+        <ShieldCheck size={28} color={palette.gold50} />
       </View>
       <Text style={styles.title}>
         OA<Text style={styles.titleAccent}>Reader.</Text>

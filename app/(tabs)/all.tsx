@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Bell, Funnel } from 'phosphor-react-native';
+import { Bell, Funnel } from '@/components/icons';
 
 import { AmbientBackground } from '@/components/ambient-background';
 import { ArticleDetailSheet } from '@/components/article-detail-sheet';

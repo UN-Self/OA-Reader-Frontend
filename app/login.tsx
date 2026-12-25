@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { CaretRight, ShieldCheck } from '@/components/icons';
 import { useRouter } from 'expo-router';
 
 import { AmbientBackground } from '@/components/ambient-background';
@@ -135,7 +135,7 @@ export default function LoginScreen() {
         showsVerticalScrollIndicator={false}>
         <View style={styles.brandBlock}>
           <View style={styles.logoBox}>
-            <MaterialCommunityIcons name="shield-check" size={28} color={colors.gold50} />
+            <ShieldCheck size={28} color={colors.gold50} />
           </View>
           <Text style={styles.title}>
             OA{'\n'}
@@ -155,13 +155,13 @@ export default function LoginScreen() {
           ]}>
             <Text style={styles.loginButtonText}>使用校园账号登录</Text>
             <View style={styles.loginButtonIcon}>
-              <MaterialCommunityIcons name="chevron-right" size={22} color={colors.gold400} />
+              <CaretRight size={22} color={colors.gold400} />
             </View>
           </Pressable>
           {!!error && <Text style={styles.errorText}>{error}</Text>}
 
           <View style={styles.secureRow}>
-            <MaterialCommunityIcons name="shield-check" size={14} color={colors.gold500} />
+            <ShieldCheck size={14} color={colors.gold500} />
             <Text style={styles.secureText}>ENTERPRISE SECURE</Text>
           </View>
         </View>

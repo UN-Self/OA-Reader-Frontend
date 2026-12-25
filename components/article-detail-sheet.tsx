@@ -13,22 +13,7 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import {
-  ArrowDown,
-  Buildings,
-  File,
-  FileCode,
-  FileDoc,
-  FileImage,
-  FilePdf,
-  FilePpt,
-  FileText,
-  FileXls,
-  FileZip,
-  Heart,
-  Sparkle,
-  X,
-} from 'phosphor-react-native';
+import { ArrowDown, Buildings, File, FileCode, FileDoc, FileImage, FilePdf, FilePpt, FileText, FileXls, FileZip, Heart, Sparkle, X } from '@/components/icons';
 
 import type { Palette } from '@/constants/palette';
 import { useColorScheme } from '@/hooks/use-color-scheme';

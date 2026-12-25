@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Crown } from 'phosphor-react-native';
+import { Crown } from '@/components/icons';
 
 import { colors } from '@/constants/palette';
 
