@@ -139,7 +139,7 @@ export default function LoginScreenWeb() {
                 <View style={styles.logoBox}>
                   <View style={styles.logoInner}>
                     <Image
-                      source={require('../assets/images/icon-web.png')}
+                      source={require('../assets/images/icon-web.webp')}
                       style={styles.logoImage}
                       resizeMode="contain"
                     />

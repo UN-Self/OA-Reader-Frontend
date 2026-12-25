@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
 import type { SwipeDirection } from '@/hooks/useFeed';
@@ -129,8 +129,9 @@ export function SwipeDeck<T extends { id: number }>({
   const [active, next] = items;
   if (!active) return null;
 
+  // 根布局不再引入 gesture-handler（避免登录页/公共 chunk 加载）；只有这里用手势，直接在这里包根视图。
   return (
-    <View style={styles.deck}>
+    <GestureHandlerRootView style={styles.deck}>
       {next && (
         <View pointerEvents="none" style={styles.backCard} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           {renderCard(next)}
@@ -145,7 +146,7 @@ export function SwipeDeck<T extends { id: number }>({
       >
         {renderCard(active)}
       </ActiveCard>
-    </View>
+    </GestureHandlerRootView>
   );
 }
 

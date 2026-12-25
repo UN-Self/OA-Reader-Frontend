@@ -7,8 +7,6 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native
 import { useEffect, useState } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import 'react-native-reanimated';
 import { Asset } from 'expo-asset';
 
 import { useAuthTokenState } from '@/hooks/use-auth-token';
@@ -59,8 +57,9 @@ export default function RootLayout() {
     let manifestObjectUrl: string | null = null;
 
     try {
-      const iconHref = Asset.fromModule(require('../assets/images/icon-web.png')).uri;
-      setLink('oareader-apple-touch-icon', 'apple-touch-icon', iconHref);
+      const iconHref = Asset.fromModule(require('../assets/images/icon-web.webp')).uri;
+      const touchIconHref = Asset.fromModule(require('../assets/images/apple-touch-icon.png')).uri;
+      setLink('oareader-apple-touch-icon', 'apple-touch-icon', touchIconHref);
       setLink('oareader-icon', 'icon', iconHref);
 
       const manifest = {
@@ -71,8 +70,8 @@ export default function RootLayout() {
         background_color: '#ffffff',
         theme_color: '#ffffff',
         icons: [
-          { src: iconHref, sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: iconHref, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: iconHref, sizes: '512x512', type: 'image/webp', purpose: 'any' },
+          { src: iconHref, sizes: '512x512', type: 'image/webp', purpose: 'maskable' },
         ],
       };
 
@@ -158,27 +157,25 @@ export default function RootLayout() {
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        <View style={styles.appShell}>
-          <View style={styles.appFrame}>
-            <Stack initialRouteName="login">
-              <Stack.Screen name="login" options={{ headerShown: false }} />
-              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-              <Stack.Screen
-                name="modal"
-                options={{
-                  presentation: 'modal',
-                  title: 'Modal',
-                  headerShown: true
-                }}
-              />
-            </Stack>
-          </View>
+    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+      <View style={styles.appShell}>
+        <View style={styles.appFrame}>
+          <Stack initialRouteName="login">
+            <Stack.Screen name="login" options={{ headerShown: false }} />
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen
+              name="modal"
+              options={{
+                presentation: 'modal',
+                title: 'Modal',
+                headerShown: true
+              }}
+            />
+          </Stack>
         </View>
-        <StatusBar style="auto" />
-      </ThemeProvider>
-    </GestureHandlerRootView>
+      </View>
+      <StatusBar style="auto" />
+    </ThemeProvider>
   );
 }
 
