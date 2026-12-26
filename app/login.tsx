@@ -18,6 +18,7 @@ import { shadows } from '@/constants/shadows';
 import { resetFavorites } from '@/hooks/use-favorites';
 import { setAuthToken } from '@/hooks/use-auth-token';
 import { CasError, exchangeCasTicket, type CasLoginResult } from '@/services/auth';
+import { createTicketCollector, type TicketMap } from '@/services/login-ticket-collector';
 import { syncUserProfile } from '@/services/profile';
 import { finishReauthSuccess } from '@/services/reauth';
 import { setUserProfileRaw } from '@/storage/auth-storage';
@@ -25,15 +26,13 @@ import type { CasService } from '@/types/cas';
 
 type Phase = 'entry' | 'webview';
 
+/**
+ * 登录后要静默取票的站点（#4 画像/课表同步）。每站各挂一个隐藏 WebView 并行去要，谁先回来记谁。
+ * portal 是必填项（没它就不发同步请求），edu 可选。
+ */
 const SYNC_SERVICES: readonly CasService[] = ['portal', 'edu'];
-const SILENT_SERVICE_TIMEOUT_MS = 4_000;
-
-type SyncFlow = {
-  auth: CasLoginResult;
-  index: number;
-  tickets: Partial<Record<CasService, string>>;
-  timer: ReturnType<typeof setTimeout> | null;
-};
+/** 单站取票超时。各站独立计时，总等待 ≈ 最慢的一站。 */
+const TICKET_TIMEOUT_MS = 4_000;
 
 function describeAuthError(err: unknown): string {
   if (err instanceof CasError) {
@@ -64,23 +63,25 @@ export default function LoginScreen() {
   const webViewRef = useRef<CasWebViewHandle>(null);
   // ticket_invalid 自动重试过一次后置 true；用户手动点「登录」时重置。
   const retriedRef = useRef(false);
-  // 换 JWT + 静默取票全程的防重入锁。
+  // 换 JWT 的防重入锁。
   const busyRef = useRef(false);
-  // 暂存换票拿到的 JWT/user 与静默续签进度：拿完票前不落盘 token，避免 _layout.tsx 提前卸载 WebView。
-  const syncFlowRef = useRef<SyncFlow | null>(null);
+  // 换票拿到的 JWT/user：取完票前不落盘 token，避免 _layout.tsx 提前卸载 WebView。非空即处于并行取票阶段。
+  const pendingAuthRef = useRef<CasLoginResult | null>(null);
+  // 取票阶段的收集器：每站一个超时，全部有结果后回调一次。
+  const collectorRef = useRef<{ resolve: (s: CasService, t?: string) => void; cancel: () => void } | null>(null);
+  // 取票结果要让 React 知道何时结束，所以把 pendingAuth 同步一份到 state 驱动渲染隐藏 WebView。
+  const [syncing, setSyncing] = useState(false);
 
-  const clearSyncTimer = useCallback((flow: SyncFlow | null) => {
-    if (flow?.timer) {
-      clearTimeout(flow.timer);
-      flow.timer = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearSyncTimer(syncFlowRef.current), [clearSyncTimer]);
+  // 卸载时清掉还在跑的取票超时。
+  useEffect(() => () => collectorRef.current?.cancel(), []);
 
   // 发出画像/课表同步请求（不 await，不阻塞进首页），随后落盘 token 跳转首页。
   const finishLogin = useCallback(
-    async (auth: CasLoginResult, tickets: Partial<Record<CasService, string>>) => {
+    async (auth: CasLoginResult, tickets: TicketMap) => {
+      collectorRef.current = null;
+      pendingAuthRef.current = null;
+      setSyncing(false);
+
       if (tickets.portal) {
         void syncUserProfile(auth.access_token, {
           portalTicket: tickets.portal,
@@ -106,61 +107,30 @@ export default function LoginScreen() {
     [router]
   );
 
-  // 驱动 CasWebView 依次静默加载 SYNC_SERVICES，全部收齐或跳过后结束登录。
-  const loadNextSyncService = useCallback(() => {
-    const flow = syncFlowRef.current;
-    if (!flow) {
-      return;
-    }
-    clearSyncTimer(flow);
+  // 拿到 JWT 后：为每个站点各挂一个隐藏 CasWebView 并行取票，全部有结果后发同步请求、进首页。
+  const startTicketSync = useCallback(
+    (auth: CasLoginResult) => {
+      pendingAuthRef.current = auth;
+      collectorRef.current = createTicketCollector(SYNC_SERVICES, TICKET_TIMEOUT_MS, (tickets) => {
+        void finishLogin(auth, tickets as TicketMap);
+      });
+      setSyncing(true);
+    },
+    [finishLogin]
+  );
 
-    const target = SYNC_SERVICES[flow.index];
-    if (!target) {
-      syncFlowRef.current = null;
-      void finishLogin(flow.auth, flow.tickets);
-      return;
-    }
+  // 隐藏 WebView 的回调：拿到票 / 无会话 / 加载失败 都算该站有结果，直接 resolve（失败传空即跳过）。
+  const handleSyncTicket = useCallback((ticket: string, service: CasService) => {
+    collectorRef.current?.resolve(service, ticket);
+  }, []);
+  const handleSyncSkip = useCallback((service: CasService) => {
+    collectorRef.current?.resolve(service);
+  }, []);
 
-    const expectedIndex = flow.index;
-    flow.timer = setTimeout(() => {
-      const current = syncFlowRef.current;
-      if (!current || current.index !== expectedIndex) {
-        return;
-      }
-      current.index += 1;
-      loadNextSyncService();
-    }, SILENT_SERVICE_TIMEOUT_MS);
-
-    webViewRef.current?.loadUrl(target, true);
-  }, [clearSyncTimer, finishLogin]);
-
-  // 静默取票阶段单站无会话或加载失败：直接跳过继续下一站，不报错。
-  const skipCurrentSyncService = useCallback(() => {
-    const flow = syncFlowRef.current;
-    if (!flow) {
-      return;
-    }
-    clearSyncTimer(flow);
-    flow.index += 1;
-    loadNextSyncService();
-  }, [clearSyncTimer, loadNextSyncService]);
-
-  // 拿到 app ticket → 换 JWT → WebView 不关，继续静默续签 portal/edu。ticket 用完即丢，不落任何存储。
+  // 拿到 app ticket → 换 JWT → 并行取 portal/edu 票。ticket 用完即丢，不落任何存储。
   const handleTicket = useCallback(
     async (ticket: string, service: CasService) => {
-      const flow = syncFlowRef.current;
-      if (flow) {
-        if (SYNC_SERVICES[flow.index] !== service) {
-          return;
-        }
-        clearSyncTimer(flow);
-        flow.tickets[service] = ticket;
-        flow.index += 1;
-        loadNextSyncService();
-        return;
-      }
-
-      if (service !== 'app' || busyRef.current) {
+      if (service !== 'app' || busyRef.current || pendingAuthRef.current) {
         return;
       }
       busyRef.current = true;
@@ -170,8 +140,7 @@ export default function LoginScreen() {
       try {
         const result = await exchangeCasTicket(ticket);
         setStatusText('正在同步校园信息...');
-        syncFlowRef.current = { auth: result, index: 0, tickets: {}, timer: null };
-        loadNextSyncService();
+        startTicketSync(result);
       } catch (err) {
         console.error('[Login] CAS ticket 换 JWT 失败:', err);
         busyRef.current = false;
@@ -188,40 +157,57 @@ export default function LoginScreen() {
         setError(describeAuthError(err));
       }
     },
-    [clearSyncTimer, loadNextSyncService]
+    [startTicketSync]
   );
 
   const openWebView = useCallback(() => {
     retriedRef.current = false;
     busyRef.current = false;
-    clearSyncTimer(syncFlowRef.current);
-    syncFlowRef.current = null;
+    collectorRef.current?.cancel();
+    collectorRef.current = null;
+    pendingAuthRef.current = null;
+    setSyncing(false);
     setStatusText('');
     setError('');
     setPhase('webview');
-  }, [clearSyncTimer]);
+  }, []);
 
   const closeWebView = useCallback(() => {
     if (busyRef.current) {
       return;
     }
-    clearSyncTimer(syncFlowRef.current);
-    syncFlowRef.current = null;
+    collectorRef.current?.cancel();
+    collectorRef.current = null;
+    pendingAuthRef.current = null;
+    setSyncing(false);
     setPhase('entry');
-  }, [clearSyncTimer]);
+  }, []);
 
   if (phase === 'webview') {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.flex}>
+          {/* 可见的主 WebView：负责 app 票换 JWT。取票阶段它被遮罩盖住，但保持挂载。 */}
           <CasWebView
             ref={webViewRef}
             onTicket={(ticket, service) => void handleTicket(ticket, service)}
-            onNoSession={skipCurrentSyncService}
-            onError={skipCurrentSyncService}
             onClose={closeWebView}
             style={styles.flex}
           />
+          {/* 并行取票：每站一个 1px 隐藏 WebView，各自去 CAS 走 gateway=true 换票。 */}
+          {syncing
+            ? SYNC_SERVICES.map((service) => (
+                <CasWebView
+                  key={service}
+                  service={service}
+                  silent
+                  onTicket={handleSyncTicket}
+                  onNoSession={() => handleSyncSkip(service)}
+                  onError={() => handleSyncSkip(service)}
+                  style={styles.hidden}
+                />
+              ))
+            : null}
           {!!statusText && (
             <View style={styles.exchangingOverlay}>
               <View style={styles.exchangingCard}>
@@ -291,6 +277,15 @@ const styles = StyleSheet.create({
   },
   flex: {
     flex: 1,
+  },
+  // 隐藏取票 WebView：与 SilentReAuth 同样做法，不可见但正常加载。
+  hidden: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 1,
+    height: 1,
+    opacity: 0,
   },
   container: {
     flexGrow: 1,

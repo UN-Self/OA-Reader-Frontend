@@ -9,7 +9,7 @@ import type { Palette } from '@/constants/palette';
 
 /** 暴露给父组件的命令句柄：#4 续签时用它多次切换 service 重新加载。 */
 export type CasWebViewHandle = {
-  loadUrl: (service: CasService, silent?: boolean) => void;
+  loadUrl: (service: CasService) => void;
 };
 
 type CasWebViewProps = {
@@ -74,23 +74,16 @@ export const CasWebView = forwardRef<CasWebViewHandle, CasWebViewProps>(function
     onErrorRef.current = onError;
   });
   const silentRef = useRef(silent);
-  const navSilentRef = useRef(silent);
   useEffect(() => {
     silentRef.current = silent;
-    if (silent) {
-      navSilentRef.current = true;
-    }
   }, [silent]);
 
   const [nav, setNav] = useState<Nav>(() => ({ uri: buildCasLoginUrl(service, silent), key: 0 }));
-  // 同一张 ticket 只回调一次；同一次导航的失败回调也只触发一次。
+  // 同一张 ticket 只回调一次。
   const lastTicketRef = useRef<string | null>(null);
-  const failedInNavRef = useRef(false);
 
   const navigate = useCallback((nextService: CasService, nextSilent: boolean) => {
-    navSilentRef.current = nextSilent;
     lastTicketRef.current = null;
-    failedInNavRef.current = false;
     setError(null);
     setNav((prev) => ({ uri: buildCasLoginUrl(nextService, nextSilent), key: prev.key + 1 }));
   }, []);
@@ -124,15 +117,6 @@ export const CasWebView = forwardRef<CasWebViewHandle, CasWebViewProps>(function
       return false;
     }
 
-    // 命令式静默加载（loadUrl(service, true)）：交给父组件决定跳过或收尾，不擅自切可见。
-    if (navSilentRef.current) {
-      if (!failedInNavRef.current) {
-        failedInNavRef.current = true;
-        onNoSessionRef.current?.();
-      }
-      return false;
-    }
-
     console.error('[CasWebView] unexpected no-ticket callback in visible mode', url);
     return false;
   }, [navigate]);
@@ -160,32 +144,19 @@ export const CasWebView = forwardRef<CasWebViewHandle, CasWebViewProps>(function
   }, [evaluateRequest]);
 
   // 内部错误状态 + 对外 onError 回调，两者都触发。
-  // 命令式静默加载（loadUrl(service, true)）由父组件跳过，不切内部错误页。
   const handleLoadError = useCallback(() => {
-    if (failedInNavRef.current) {
-      return;
-    }
-    failedInNavRef.current = true;
-    if (!(navSilentRef.current && !silentRef.current)) {
-      setError({ status: null });
-    }
+    setError({ status: null });
     onErrorRef.current?.();
   }, []);
   const onHttpError = useCallback((e: { nativeEvent: { statusCode: number } }) => {
     if (e.nativeEvent.statusCode >= 400) {
-      if (failedInNavRef.current) {
-        return;
-      }
-      failedInNavRef.current = true;
-      if (!(navSilentRef.current && !silentRef.current)) {
-        setError({ status: e.nativeEvent.statusCode });
-      }
+      setError({ status: e.nativeEvent.statusCode });
       onErrorRef.current?.();
     }
   }, []);
 
   // 父组件命令式换 service 重新加载（#4 用它续签 portal / edu）。
-  useImperativeHandle(ref, () => ({ loadUrl: (s, nextSilent = false) => navigate(s, nextSilent) }), [navigate]);
+  useImperativeHandle(ref, () => ({ loadUrl: (s) => navigate(s, false) }), [navigate]);
 
   const showChrome = visible && !error;
   const hostIsCas = currentHost === CAS_HOST;
