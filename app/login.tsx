@@ -12,16 +12,24 @@ import { CaretRight, ShieldCheck } from '@/components/icons';
 import { useRouter } from 'expo-router';
 
 import { AmbientBackground } from '@/components/ambient-background';
-import { CasWebView, type CasWebViewHandle } from '@/components/cas-webview';
+import { CasWebView, type CasTicketMap, type CasWebViewHandle } from '@/components/cas-webview';
 import { colors } from '@/constants/palette';
 import { shadows } from '@/constants/shadows';
 import { resetFavorites } from '@/hooks/use-favorites';
 import { setAuthToken } from '@/hooks/use-auth-token';
-import { CasError, exchangeCasTicket } from '@/services/auth';
+import { CasError, exchangeCasTicket, type CasLoginResult } from '@/services/auth';
+import { syncUserProfile } from '@/services/profile';
 import { finishReauthSuccess } from '@/services/reauth';
 import { setUserProfileRaw } from '@/storage/auth-storage';
+import type { CasService } from '@/types/cas';
 
 type Phase = 'entry' | 'webview';
+
+/**
+ * 登录后静默续签站点顺序：先教务（可选、偶发慢/失败），后一网通办（必填）。
+ * 这样即便教务超时跳过，刚拿到的 portal ticket 仍新鲜，不会被 10s TTL 拖过期。
+ */
+const SYNC_SERVICES: readonly CasService[] = ['edu', 'portal'];
 
 function describeAuthError(err: unknown): string {
   if (err instanceof CasError) {
@@ -48,53 +56,98 @@ export default function LoginScreen() {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>('entry');
   const [error, setError] = useState('');
-  const [isExchanging, setIsExchanging] = useState(false);
+  const [statusText, setStatusText] = useState('');
+  const [syncServices, setSyncServices] = useState<readonly CasService[] | undefined>(undefined);
   const webViewRef = useRef<CasWebViewHandle>(null);
   // ticket_invalid 自动重试过一次后置 true；用户手动点「登录」时重置。
   const retriedRef = useRef(false);
+  // 换 JWT + 静默取票 + 同步全程的防重入锁。
+  const busyRef = useRef(false);
+  // 暂存换票拿到的 JWT/user：静默续签期间不能提前调 setAuthToken，否则 _layout.tsx 会立刻跳走卸载 WebView。
+  const pendingAuthRef = useRef<CasLoginResult | null>(null);
 
-  // 拿到 ticket → 换 JWT → 存储 → 进首页。ticket 用完即丢，不落任何存储。
-  const handleTicket = useCallback(async (ticket: string) => {
-    if (isExchanging) {
+  // 拿到 app ticket → 换 JWT → WebView 不关，继续静默续签 edu/portal。ticket 用完即丢，不落任何存储。
+  const handleTicket = useCallback(async (ticket: string, service: CasService) => {
+    if (service !== 'app' || busyRef.current) {
       return;
     }
-    setIsExchanging(true);
+    busyRef.current = true;
+    setStatusText('登录中...');
     setError('');
 
     try {
       const result = await exchangeCasTicket(ticket);
-      await setUserProfileRaw(JSON.stringify(result.user || {}));
-      resetFavorites();
-      await setAuthToken(result.access_token);
-      finishReauthSuccess();
-
-      // TODO(#4): 这里不主动销毁 WebView —— #4 的画像同步要复用它续签 portal / edu ticket。
-      router.replace('/(tabs)');
+      pendingAuthRef.current = result;
+      setStatusText('正在同步校园信息...');
+      setSyncServices(SYNC_SERVICES);
     } catch (err) {
       console.error('[Login] CAS ticket 换 JWT 失败:', err);
+      busyRef.current = false;
+      setStatusText('');
 
       // 票无效 / 过期 / 已用：自动重新取票一次。TGC 活着的话 CAS 会直接 302 带新票回来，用户无感。
       // 只重试一次，防止 CAS 与后端判断不一致时无限循环。
       if (err instanceof CasError && err.code === 'ticket_invalid' && !retriedRef.current) {
         retriedRef.current = true;
-        setIsExchanging(false);
         webViewRef.current?.loadUrl('app');
         return;
       }
 
       setError(describeAuthError(err));
-    } finally {
-      setIsExchanging(false);
     }
-  }, [isExchanging, router]);
+  }, []);
+
+  // 多站点静默取票结束 → 调后端同步画像/课表（任一失败不阻塞）→ 落盘 token 进首页。
+  const handleServicesComplete = useCallback(
+    async (tickets: CasTicketMap) => {
+      const auth = pendingAuthRef.current;
+      if (!auth) {
+        return;
+      }
+      pendingAuthRef.current = null;
+      setSyncServices(undefined);
+
+      try {
+        if (tickets.portal) {
+          await syncUserProfile(auth.access_token, {
+            portalTicket: tickets.portal,
+            eduTicket: tickets.edu,
+          });
+        }
+      } catch (err) {
+        console.warn('[Login] 画像/课表同步异常，已跳过:', err);
+      }
+
+      try {
+        await setUserProfileRaw(JSON.stringify(auth.user || {}));
+        resetFavorites();
+        await setAuthToken(auth.access_token);
+        finishReauthSuccess();
+        router.replace('/(tabs)');
+      } finally {
+        busyRef.current = false;
+        setStatusText('');
+      }
+    },
+    [router]
+  );
 
   const openWebView = useCallback(() => {
     retriedRef.current = false;
+    busyRef.current = false;
+    pendingAuthRef.current = null;
+    setSyncServices(undefined);
+    setStatusText('');
     setError('');
     setPhase('webview');
   }, []);
 
   const closeWebView = useCallback(() => {
+    if (busyRef.current) {
+      return;
+    }
+    setSyncServices(undefined);
+    pendingAuthRef.current = null;
     setPhase('entry');
   }, []);
 
@@ -104,15 +157,17 @@ export default function LoginScreen() {
         <View style={styles.flex}>
           <CasWebView
             ref={webViewRef}
-            onTicket={(ticket) => void handleTicket(ticket)}
+            services={syncServices}
+            onTicket={(ticket, service) => void handleTicket(ticket, service)}
+            onServicesComplete={(tickets) => void handleServicesComplete(tickets)}
             onClose={closeWebView}
             style={styles.flex}
           />
-          {isExchanging && (
+          {!!statusText && (
             <View style={styles.exchangingOverlay}>
               <View style={styles.exchangingCard}>
                 <ActivityIndicator size="small" color={colors.gold400} />
-                <Text style={styles.exchangingText}>登录中...</Text>
+                <Text style={styles.exchangingText}>{statusText}</Text>
               </View>
             </View>
           )}

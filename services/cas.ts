@@ -67,14 +67,15 @@ export function parseCasErrorBody(body: unknown, status: number, path: string): 
 }
 
 /**
- * 三个 service 的回调地址。必须与后端配置字节级一致，否则 serviceValidate 拒绝 ticket。
+ * 三个 service 的回调地址。必须与后端配置字节级一致，否则 serviceValidate / 重放回调拒绝 ticket。
  * - app：换 JWT 用，对应后端 CAMPUS_SERVICE_APP。WebView 不真的加载它，拦到 ticket 就返回 false。
- * - portal：#4 画像。注意尾斜杠，与 CAS 实际 302 落点一致。
+ * - portal：#4 画像（一网通办回调）。redirect_url 必须带双 platform_id=33，与后端 stuClient 重放 URL 逐字节一致。
  * - edu：#4 课表。**必须 http**，https 签出的 ticket 后端消费会 500。
  */
 export const CAS_SERVICE_URLS = {
   app: 'https://oa-reader-backend.unself.cn/api/auth/cas/app',
-  portal: 'https://my.stu.edu.cn/v3/',
+  portal:
+    'https://service.stu.edu.cn/api/login/cas?redirect_url=https%3A%2F%2Fservice.stu.edu.cn%2Ffe%2F%3Fplatform_id%3D33%26platform_id%3D33',
   edu: 'http://jw.stu.edu.cn/',
 } satisfies Record<CasService, string>;
 
