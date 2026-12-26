@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -12,7 +12,7 @@ import { CaretRight, ShieldCheck } from '@/components/icons';
 import { useRouter } from 'expo-router';
 
 import { AmbientBackground } from '@/components/ambient-background';
-import { CasWebView, type CasTicketMap, type CasWebViewHandle } from '@/components/cas-webview';
+import { CasWebView, type CasWebViewHandle } from '@/components/cas-webview';
 import { colors } from '@/constants/palette';
 import { shadows } from '@/constants/shadows';
 import { resetFavorites } from '@/hooks/use-favorites';
@@ -25,11 +25,15 @@ import type { CasService } from '@/types/cas';
 
 type Phase = 'entry' | 'webview';
 
-/**
- * 登录后静默续签站点顺序：先教务（可选、偶发慢/失败），后一网通办（必填）。
- * 这样即便教务超时跳过，刚拿到的 portal ticket 仍新鲜，不会被 10s TTL 拖过期。
- */
-const SYNC_SERVICES: readonly CasService[] = ['edu', 'portal'];
+const SYNC_SERVICES: readonly CasService[] = ['portal', 'edu'];
+const SILENT_SERVICE_TIMEOUT_MS = 4_000;
+
+type SyncFlow = {
+  auth: CasLoginResult;
+  index: number;
+  tickets: Partial<Record<CasService, string>>;
+  timer: ReturnType<typeof setTimeout> | null;
+};
 
 function describeAuthError(err: unknown): string {
   if (err instanceof CasError) {
@@ -57,65 +61,31 @@ export default function LoginScreen() {
   const [phase, setPhase] = useState<Phase>('entry');
   const [error, setError] = useState('');
   const [statusText, setStatusText] = useState('');
-  const [syncServices, setSyncServices] = useState<readonly CasService[] | undefined>(undefined);
   const webViewRef = useRef<CasWebViewHandle>(null);
   // ticket_invalid 自动重试过一次后置 true；用户手动点「登录」时重置。
   const retriedRef = useRef(false);
-  // 换 JWT + 静默取票 + 同步全程的防重入锁。
+  // 换 JWT + 静默取票全程的防重入锁。
   const busyRef = useRef(false);
-  // 暂存换票拿到的 JWT/user：静默续签期间不能提前调 setAuthToken，否则 _layout.tsx 会立刻跳走卸载 WebView。
-  const pendingAuthRef = useRef<CasLoginResult | null>(null);
+  // 暂存换票拿到的 JWT/user 与静默续签进度：拿完票前不落盘 token，避免 _layout.tsx 提前卸载 WebView。
+  const syncFlowRef = useRef<SyncFlow | null>(null);
 
-  // 拿到 app ticket → 换 JWT → WebView 不关，继续静默续签 edu/portal。ticket 用完即丢，不落任何存储。
-  const handleTicket = useCallback(async (ticket: string, service: CasService) => {
-    if (service !== 'app' || busyRef.current) {
-      return;
-    }
-    busyRef.current = true;
-    setStatusText('登录中...');
-    setError('');
-
-    try {
-      const result = await exchangeCasTicket(ticket);
-      pendingAuthRef.current = result;
-      setStatusText('正在同步校园信息...');
-      setSyncServices(SYNC_SERVICES);
-    } catch (err) {
-      console.error('[Login] CAS ticket 换 JWT 失败:', err);
-      busyRef.current = false;
-      setStatusText('');
-
-      // 票无效 / 过期 / 已用：自动重新取票一次。TGC 活着的话 CAS 会直接 302 带新票回来，用户无感。
-      // 只重试一次，防止 CAS 与后端判断不一致时无限循环。
-      if (err instanceof CasError && err.code === 'ticket_invalid' && !retriedRef.current) {
-        retriedRef.current = true;
-        webViewRef.current?.loadUrl('app');
-        return;
-      }
-
-      setError(describeAuthError(err));
+  const clearSyncTimer = useCallback((flow: SyncFlow | null) => {
+    if (flow?.timer) {
+      clearTimeout(flow.timer);
+      flow.timer = null;
     }
   }, []);
 
-  // 多站点静默取票结束 → 调后端同步画像/课表（任一失败不阻塞）→ 落盘 token 进首页。
-  const handleServicesComplete = useCallback(
-    async (tickets: CasTicketMap) => {
-      const auth = pendingAuthRef.current;
-      if (!auth) {
-        return;
-      }
-      pendingAuthRef.current = null;
-      setSyncServices(undefined);
+  useEffect(() => () => clearSyncTimer(syncFlowRef.current), [clearSyncTimer]);
 
-      try {
-        if (tickets.portal) {
-          await syncUserProfile(auth.access_token, {
-            portalTicket: tickets.portal,
-            eduTicket: tickets.edu,
-          });
-        }
-      } catch (err) {
-        console.warn('[Login] 画像/课表同步异常，已跳过:', err);
+  // 发出画像/课表同步请求（不 await，不阻塞进首页），随后落盘 token 跳转首页。
+  const finishLogin = useCallback(
+    async (auth: CasLoginResult, tickets: Partial<Record<CasService, string>>) => {
+      if (tickets.portal) {
+        void syncUserProfile(auth.access_token, {
+          portalTicket: tickets.portal,
+          eduTicket: tickets.edu,
+        });
       }
 
       try {
@@ -124,6 +94,10 @@ export default function LoginScreen() {
         await setAuthToken(auth.access_token);
         finishReauthSuccess();
         router.replace('/(tabs)');
+      } catch (err) {
+        console.error('[Login] 保存登录状态失败:', err);
+        setError('保存登录状态失败，请重试');
+        setPhase('entry');
       } finally {
         busyRef.current = false;
         setStatusText('');
@@ -132,24 +106,109 @@ export default function LoginScreen() {
     [router]
   );
 
+  // 驱动 CasWebView 依次静默加载 SYNC_SERVICES，全部收齐或跳过后结束登录。
+  const loadNextSyncService = useCallback(() => {
+    const flow = syncFlowRef.current;
+    if (!flow) {
+      return;
+    }
+    clearSyncTimer(flow);
+
+    const target = SYNC_SERVICES[flow.index];
+    if (!target) {
+      syncFlowRef.current = null;
+      void finishLogin(flow.auth, flow.tickets);
+      return;
+    }
+
+    const expectedIndex = flow.index;
+    flow.timer = setTimeout(() => {
+      const current = syncFlowRef.current;
+      if (!current || current.index !== expectedIndex) {
+        return;
+      }
+      current.index += 1;
+      loadNextSyncService();
+    }, SILENT_SERVICE_TIMEOUT_MS);
+
+    webViewRef.current?.loadUrl(target, true);
+  }, [clearSyncTimer, finishLogin]);
+
+  // 静默取票阶段单站无会话或加载失败：直接跳过继续下一站，不报错。
+  const skipCurrentSyncService = useCallback(() => {
+    const flow = syncFlowRef.current;
+    if (!flow) {
+      return;
+    }
+    clearSyncTimer(flow);
+    flow.index += 1;
+    loadNextSyncService();
+  }, [clearSyncTimer, loadNextSyncService]);
+
+  // 拿到 app ticket → 换 JWT → WebView 不关，继续静默续签 portal/edu。ticket 用完即丢，不落任何存储。
+  const handleTicket = useCallback(
+    async (ticket: string, service: CasService) => {
+      const flow = syncFlowRef.current;
+      if (flow) {
+        if (SYNC_SERVICES[flow.index] !== service) {
+          return;
+        }
+        clearSyncTimer(flow);
+        flow.tickets[service] = ticket;
+        flow.index += 1;
+        loadNextSyncService();
+        return;
+      }
+
+      if (service !== 'app' || busyRef.current) {
+        return;
+      }
+      busyRef.current = true;
+      setStatusText('登录中...');
+      setError('');
+
+      try {
+        const result = await exchangeCasTicket(ticket);
+        setStatusText('正在同步校园信息...');
+        syncFlowRef.current = { auth: result, index: 0, tickets: {}, timer: null };
+        loadNextSyncService();
+      } catch (err) {
+        console.error('[Login] CAS ticket 换 JWT 失败:', err);
+        busyRef.current = false;
+        setStatusText('');
+
+        // 票无效 / 过期 / 已用：自动重新取票一次。TGC 活着的话 CAS 会直接 302 带新票回来，用户无感。
+        // 只重试一次，防止 CAS 与后端判断不一致时无限循环。
+        if (err instanceof CasError && err.code === 'ticket_invalid' && !retriedRef.current) {
+          retriedRef.current = true;
+          webViewRef.current?.loadUrl('app');
+          return;
+        }
+
+        setError(describeAuthError(err));
+      }
+    },
+    [clearSyncTimer, loadNextSyncService]
+  );
+
   const openWebView = useCallback(() => {
     retriedRef.current = false;
     busyRef.current = false;
-    pendingAuthRef.current = null;
-    setSyncServices(undefined);
+    clearSyncTimer(syncFlowRef.current);
+    syncFlowRef.current = null;
     setStatusText('');
     setError('');
     setPhase('webview');
-  }, []);
+  }, [clearSyncTimer]);
 
   const closeWebView = useCallback(() => {
     if (busyRef.current) {
       return;
     }
-    setSyncServices(undefined);
-    pendingAuthRef.current = null;
+    clearSyncTimer(syncFlowRef.current);
+    syncFlowRef.current = null;
     setPhase('entry');
-  }, []);
+  }, [clearSyncTimer]);
 
   if (phase === 'webview') {
     return (
@@ -157,9 +216,9 @@ export default function LoginScreen() {
         <View style={styles.flex}>
           <CasWebView
             ref={webViewRef}
-            services={syncServices}
             onTicket={(ticket, service) => void handleTicket(ticket, service)}
-            onServicesComplete={(tickets) => void handleServicesComplete(tickets)}
+            onNoSession={skipCurrentSyncService}
+            onError={skipCurrentSyncService}
             onClose={closeWebView}
             style={styles.flex}
           />
