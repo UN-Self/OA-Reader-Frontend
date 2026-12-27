@@ -20,7 +20,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  API_BASE_URL: ${{ vars.EXPO_PUBLIC_API_BASE_URL || 'https://oa-reader-backend.unself.cn/api' }}
+  API_BASE_URL: >-
+    ${{ vars.EXPO_PUBLIC_API_BASE_URL
+    || 'https://oa-reader-backend.unself.cn/api' }}
   REGISTRY: ghcr.io
   WEB_IMAGE: ghcr.io/un-self/oa-reader-web
 
@@ -68,13 +70,15 @@ jobs:
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/signing"
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.keystore"
-          echo "path=$RUNNER_TEMP/signing/release.keystore" >> "$GITHUB_OUTPUT"
+          KEYSTORE_PATH="$RUNNER_TEMP/signing/release.keystore"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+          echo "path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Build release APK
         working-directory: android
         env:
           EXPO_PUBLIC_API_BASE_URL: ${{ env.API_BASE_URL }}
+          EXPO_PUBLIC_APP_VERSION: ${{ steps.meta.outputs.version }}
           VERSION_NAME: ${{ steps.meta.outputs.version }}
           VERSION_CODE: ${{ github.run_number }}
           KEYSTORE_FILE: ${{ steps.keystore.outputs.path }}
@@ -125,6 +129,7 @@ jobs:
           set -euo pipefail
           TAG="${{ inputs.tag || github.ref_name }}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -138,6 +143,7 @@ jobs:
       - name: Build web
         env:
           EXPO_PUBLIC_API_BASE_URL: ${{ env.API_BASE_URL }}
+          EXPO_PUBLIC_APP_VERSION: ${{ steps.meta.outputs.version }}
         run: npm run build:web
 
       - name: Login to registry
@@ -151,6 +157,8 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${{ steps.meta.outputs.tag }}"
-          docker build -f docker/Dockerfile.web -t "$WEB_IMAGE:$TAG" -t "$WEB_IMAGE:latest" .
+          docker build -f docker/Dockerfile.web \
+            -t "$WEB_IMAGE:$TAG" \
+            -t "$WEB_IMAGE:latest" .
           docker push "$WEB_IMAGE:$TAG"
           docker push "$WEB_IMAGE:latest"
