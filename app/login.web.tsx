@@ -65,6 +65,11 @@ function clearPendingCasAuth(): void {
   }
 }
 
+function clearInlineCasExchange(): void {
+  if (typeof window === 'undefined') return;
+  window.__oarCasExchange = undefined;
+}
+
 /**
  * 读取内联脚本暂存的 CAS 换票结果，并立即删除（无效数据也删除）。
  */
@@ -180,6 +185,7 @@ export default function LoginScreenWeb() {
             user = result.data.user;
           } finally {
             clearPendingCasAuth();
+            clearInlineCasExchange();
           }
         } else if (ticket) {
           const result = await exchangeCasTicket(ticket);
