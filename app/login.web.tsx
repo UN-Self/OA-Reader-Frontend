@@ -15,6 +15,8 @@ import { CaretRight } from '@/components/icons';
 import { useRouter } from 'expo-router';
 
 import { AmbientBackground } from '@/components/ambient-background';
+import { ConsentDialog } from '@/components/consent-dialog';
+import { LegalDocumentSheet } from '@/components/legal-document-sheet';
 import { LoginShellCard } from '@/components/web/login-shell-card';
 import type { Palette } from '@/constants/palette';
 import { shadows } from '@/constants/shadows';
@@ -24,6 +26,7 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { usePalette } from '@/hooks/use-palette';
 import { exchangeCasTicket } from '@/services/auth';
 import { buildCasLoginUrl, CasError, type CasErrorCode } from '@/services/cas';
+import { fetchLegalList, reportConsents, type LegalSummary } from '@/services/legal';
 import { finishReauthSuccess } from '@/services/reauth';
 import { setUserProfileRaw } from '@/storage/auth-storage';
 
@@ -43,6 +46,54 @@ function takeTicketFromHash(): string | null {
   // 不留 fragment；用 replaceState 避免在历史里多出一条带 ticket 的记录
   window.history.replaceState(null, '', window.location.pathname + window.location.search);
   return ticket || null;
+}
+
+const PENDING_CAS_AUTH_KEY = 'pending_cas_auth';
+const PENDING_CAS_AUTH_TTL_MS = 5 * 60 * 1000;
+
+type PendingCasAuth = {
+  accessToken: string;
+  user: unknown;
+};
+
+function clearPendingCasAuth(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PENDING_CAS_AUTH_KEY);
+  } catch {
+    // localStorage 不可用时忽略
+  }
+}
+
+/**
+ * 读取内联脚本暂存的 CAS 换票结果，并立即删除（无效数据也删除）。
+ */
+function takePendingCasAuth(): PendingCasAuth | null {
+  if (typeof window === 'undefined') return null;
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(PENDING_CAS_AUTH_KEY);
+    window.localStorage.removeItem(PENDING_CAS_AUTH_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    const data = record.data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    const dataRecord = data as Record<string, unknown>;
+    const accessToken = dataRecord.access_token;
+    const ts = record.ts;
+    if (typeof accessToken !== 'string' || !accessToken) return null;
+    if (typeof ts !== 'number' || !Number.isFinite(ts)) return null;
+    if (Date.now() - ts > PENDING_CAS_AUTH_TTL_MS) return null;
+    return { accessToken, user: dataRecord.user };
+  } catch {
+    return null;
+  }
 }
 
 function describeAuthError(err: unknown): string {
@@ -74,40 +125,73 @@ export default function LoginScreenWeb() {
 
   const [error, setError] = useState('');
   const [isExchanging, setIsExchanging] = useState(false);
+  const [legal, setLegal] = useState<LegalSummary[]>([]);
+  const [agreed, setAgreed] = useState(false);
+  const [dialogVisible, setDialogVisible] = useState(false);
+  const [sheetKind, setSheetKind] = useState<string | null>(null);
   // 严格模式下 effect 会跑两次，保证一张 ticket 只换一次
   const exchangingRef = useRef(false);
+  const legalRef = useRef<LegalSummary[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchLegalList()
+      .then((list) => {
+        if (cancelled) return;
+        legalRef.current = list;
+        setLegal(list);
+      })
+      .catch(() => {
+        // 静默忽略：上报时 reportConsents 会再拉一次
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // CAS 回调落地：后端把 ticket 放在 fragment 里 302 回来，这里换成 JWT。
-  // 内联脚本已在 HTML 到达时发起换票并写入 localStorage，这里等待同一个 Promise；
-  // 只有在没有内联脚本结果时，才走旧的 hash ticket POST 兜底。
+  // 内联脚本已在 HTML 到达时发起换票并暂存结果，这里等待同一个 Promise；
+  // 其次才走旧的 hash ticket POST 兜底，最后是内联脚本写入的 pending_cas_auth。
   useEffect(() => {
     if (exchangingRef.current) {
       return;
     }
     const inlineExchange = typeof window !== 'undefined' ? window.__oarCasExchange : undefined;
     const ticket = inlineExchange ? null : takeTicketFromHash();
-    if (!inlineExchange && !ticket) {
+    const pending = !inlineExchange && !ticket ? takePendingCasAuth() : null;
+    if (!inlineExchange && !ticket && !pending) {
       return;
     }
     exchangingRef.current = true;
     setIsExchanging(true);
+    setError('');
 
     void (async () => {
       try {
         let accessToken: string;
         let user: unknown;
         if (inlineExchange) {
-          const result = await inlineExchange;
-          if (!result.ok) {
-            throw new CasError(result.code as CasErrorCode, 'inline CAS ticket exchange failed');
+          try {
+            const result = await inlineExchange;
+            if (!result.ok) {
+              throw new CasError(result.code as CasErrorCode, 'inline CAS ticket exchange failed');
+            }
+            accessToken = result.data.access_token;
+            user = result.data.user;
+          } finally {
+            clearPendingCasAuth();
           }
-          accessToken = result.data.access_token;
-          user = result.data.user;
-        } else {
-          const result = await exchangeCasTicket(ticket!);
+        } else if (ticket) {
+          const result = await exchangeCasTicket(ticket);
           accessToken = result.access_token;
           user = result.user;
+        } else {
+          accessToken = pending!.accessToken;
+          user = pending!.user;
         }
+        const reported = await reportConsents(accessToken, legalRef.current);
+        legalRef.current = reported;
+        setLegal(reported);
         await setUserProfileRaw(JSON.stringify(user || {}));
         resetFavorites();
         await setAuthToken(accessToken);
@@ -115,7 +199,9 @@ export default function LoginScreenWeb() {
         router.replace('/(tabs)');
       } catch (err) {
         console.error('[Login Web] CAS ticket 换 JWT 失败:', err);
-        setError(describeAuthError(err));
+        setError(
+          err instanceof CasError ? describeAuthError(err) : '同意协议上报失败，请重试'
+        );
       } finally {
         setIsExchanging(false);
       }
@@ -125,6 +211,14 @@ export default function LoginScreenWeb() {
   // 整页跳转到学校 CAS。密码在学校页面输入，不经过我们。
   const goToCas = () => {
     window.location.assign(CAS_LOGIN_URL);
+  };
+
+  const handleLoginPress = () => {
+    if (!agreed) {
+      setDialogVisible(true);
+      return;
+    }
+    goToCas();
   };
 
   return (
@@ -163,7 +257,7 @@ export default function LoginScreenWeb() {
                   </View>
                 ) : (
                   <Pressable
-                    onPress={goToCas}
+                    onPress={handleLoginPress}
                     style={({ pressed }) => [
                       styles.loginButton,
                       pressed && styles.loginButtonPressed,
@@ -175,12 +269,60 @@ export default function LoginScreenWeb() {
                   </Pressable>
                 )}
 
+                <View style={styles.agreeRow}>
+                  <Pressable
+                    onPress={() => setAgreed((value) => !value)}
+                    style={[styles.checkbox, agreed && styles.checkboxChecked]}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: agreed }}>
+                    {agreed ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                  </Pressable>
+                  <Text style={styles.agreeText}>
+                    {legal.length === 0 ? (
+                      '我已阅读并同意 OA-Reader 相关协议'
+                    ) : (
+                      <>
+                        我已阅读并同意 OA-Reader{' '}
+                        {legal.map((item, index) => (
+                          <React.Fragment key={item.kind}>
+                            {index > 0 ? '、' : null}
+                            <Text
+                              style={styles.agreeLink}
+                              onPress={() => setSheetKind(item.kind)}
+                              suppressHighlighting>
+                              {`《${item.title}》`}
+                            </Text>
+                          </React.Fragment>
+                        ))}
+                      </>
+                    )}
+                  </Text>
+                </View>
+
                 {!!error && <Text style={styles.errorText}>{error}</Text>}
               </View>
             }
           />
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <ConsentDialog
+        visible={dialogVisible}
+        mode="login"
+        legal={legal}
+        onAgree={() => {
+          setAgreed(true);
+          setDialogVisible(false);
+          goToCas();
+        }}
+        onCancel={() => setDialogVisible(false)}
+        onOpenDocument={(kind) => setSheetKind(kind)}
+      />
+      <LegalDocumentSheet
+        visible={sheetKind !== null}
+        kind={sheetKind}
+        onClose={() => setSheetKind(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -304,6 +446,41 @@ function createStyles(colors: Palette, colorScheme: 'light' | 'dark', isCompact:
       fontSize: 12,
       fontWeight: '600',
       textAlign: 'center',
+    },
+    agreeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 2,
+    },
+    checkbox: {
+      width: 18,
+      height: 18,
+      borderRadius: 4,
+      borderWidth: 1.5,
+      borderColor: isDark ? colors.stone600 : colors.stone400,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkboxChecked: {
+      backgroundColor: colors.gold500,
+      borderColor: colors.gold500,
+    },
+    checkboxMark: {
+      color: colors.white,
+      fontSize: 12,
+      fontWeight: '700',
+      lineHeight: 14,
+    },
+    agreeText: {
+      flex: 1,
+      fontSize: 12,
+      lineHeight: 18,
+      color: isDark ? colors.stone400 : colors.stone500,
+    },
+    agreeLink: {
+      textDecorationLine: 'underline',
+      fontWeight: '600',
     },
   });
 }

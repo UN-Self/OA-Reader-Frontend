@@ -13,11 +13,14 @@ import { useRouter } from 'expo-router';
 
 import { AmbientBackground } from '@/components/ambient-background';
 import { CasWebView, type CasWebViewHandle } from '@/components/cas-webview';
+import { ConsentDialog } from '@/components/consent-dialog';
+import { LegalDocumentSheet } from '@/components/legal-document-sheet';
 import { colors } from '@/constants/palette';
 import { shadows } from '@/constants/shadows';
 import { resetFavorites } from '@/hooks/use-favorites';
 import { setAuthToken } from '@/hooks/use-auth-token';
 import { CasError, exchangeCasTicket, type CasLoginResult } from '@/services/auth';
+import { fetchLegalList, reportConsents, type LegalSummary } from '@/services/legal';
 import { createTicketCollector, type TicketMap } from '@/services/login-ticket-collector';
 import { syncUserProfile } from '@/services/profile';
 import { finishReauthSuccess } from '@/services/reauth';
@@ -71,16 +74,53 @@ export default function LoginScreen() {
   const collectorRef = useRef<{ resolve: (s: CasService, t?: string) => void; cancel: () => void } | null>(null);
   // 取票结果要让 React 知道何时结束，所以把 pendingAuth 同步一份到 state 驱动渲染隐藏 WebView。
   const [syncing, setSyncing] = useState(false);
+  const [legal, setLegal] = useState<LegalSummary[]>([]);
+  const legalRef = useRef<LegalSummary[]>([]);
+  const [agreed, setAgreed] = useState(false);
+  const [dialogVisible, setDialogVisible] = useState(false);
+  const [sheetKind, setSheetKind] = useState<string | null>(null);
 
   // 卸载时清掉还在跑的取票超时。
   useEffect(() => () => collectorRef.current?.cancel(), []);
 
-  // 发出画像/课表同步请求（不 await，不阻塞进首页），随后落盘 token 跳转首页。
+  // 挂载时拉取协议清单；失败静默忽略，登录页保持可用。
+  useEffect(() => {
+    let cancelled = false;
+    fetchLegalList()
+      .then((list) => {
+        if (cancelled) {
+          return;
+        }
+        legalRef.current = list;
+        setLegal(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 上报同意后发出画像/课表同步请求，随后落盘 token 跳转首页。
   const finishLogin = useCallback(
     async (auth: CasLoginResult, tickets: TicketMap) => {
       collectorRef.current = null;
       pendingAuthRef.current = null;
       setSyncing(false);
+
+      let reportedLegal: LegalSummary[];
+      try {
+        reportedLegal = await reportConsents(auth.access_token, legalRef.current);
+      } catch (err) {
+        console.error('[Login] 同意协议上报失败:', err);
+        setError('同意协议上报失败，请重试');
+        setPhase('entry');
+        busyRef.current = false;
+        setStatusText('');
+        return;
+      }
+
+      legalRef.current = reportedLegal;
+      setLegal(reportedLegal);
 
       if (tickets.portal) {
         void syncUserProfile(auth.access_token, {
@@ -245,18 +285,76 @@ export default function LoginScreen() {
         </View>
 
         <View style={styles.formBlock}>
-          <Pressable onPress={openWebView} style={({ pressed }) => [
-            styles.loginButton,
-            pressed && styles.loginButtonPressed,
-          ]}>
+          <Pressable
+            onPress={() => {
+              if (!agreed) {
+                setDialogVisible(true);
+                return;
+              }
+              openWebView();
+            }}
+            style={({ pressed }) => [
+              styles.loginButton,
+              pressed && styles.loginButtonPressed,
+            ]}>
             <Text style={styles.loginButtonText}>使用校园账号登录</Text>
             <View style={styles.loginButtonIcon}>
               <CaretRight size={22} color={colors.gold400} />
             </View>
           </Pressable>
+
+          <View style={styles.agreeRow}>
+            <Pressable
+              onPress={() => setAgreed((v) => !v)}
+              hitSlop={8}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: agreed }}
+              style={[styles.checkbox, agreed && styles.checkboxChecked]}>
+              {agreed ? <Text style={styles.checkboxMark}>✓</Text> : null}
+            </Pressable>
+            <Text style={styles.agreeText}>
+              {legal.length === 0 ? (
+                '我已阅读并同意 OA-Reader 相关协议'
+              ) : (
+                <>
+                  我已阅读并同意 OA-Reader{' '}
+                  {legal.map((item, index) => (
+                    <React.Fragment key={item.kind}>
+                      {index > 0 ? '、' : ''}
+                      <Text
+                        style={styles.agreeLink}
+                        onPress={() => setSheetKind(item.kind)}
+                        suppressHighlighting>
+                        {`《${item.title}》`}
+                      </Text>
+                    </React.Fragment>
+                  ))}
+                </>
+              )}
+            </Text>
+          </View>
+
           {!!error && <Text style={styles.errorText}>{error}</Text>}
         </View>
       </ScrollView>
+
+      <ConsentDialog
+        mode="login"
+        visible={dialogVisible}
+        legal={legal}
+        onAgree={() => {
+          setAgreed(true);
+          setDialogVisible(false);
+          openWebView();
+        }}
+        onCancel={() => setDialogVisible(false)}
+        onOpenDocument={setSheetKind}
+      />
+      <LegalDocumentSheet
+        visible={!!sheetKind}
+        kind={sheetKind}
+        onClose={() => setSheetKind(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -349,6 +447,41 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  agreeRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: colors.stone400,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  checkboxChecked: {
+    backgroundColor: colors.imperial600,
+    borderColor: colors.imperial600,
+  },
+  checkboxMark: {
+    color: colors.gold50,
+    fontSize: 13,
+    fontWeight: '800',
+    lineHeight: 16,
+  },
+  agreeText: {
+    flex: 1,
+    color: colors.stone500,
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  agreeLink: {
+    textDecorationLine: 'underline',
+    fontWeight: '600',
   },
   errorText: {
     color: colors.imperial600,
