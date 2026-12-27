@@ -15,7 +15,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { BellRinging, CaretRight, Code, HeartStraight, HouseSimple, MoonStars, Package, PencilSimple, SunDim } from '@/components/icons';
-import Constants from 'expo-constants';
 
 import { AmbientBackground } from '@/components/ambient-background';
 import { BottomDock } from '@/components/bottom-dock';
@@ -51,19 +50,7 @@ export default function SettingsScreen() {
   const palette = usePalette();
   const styles = useMemo(() => createStyles(palette), [palette]);
 
-  const appJsonVersion = useMemo(() => {
-    try {
-      return (require('../../../app.json') as any)?.expo?.version as string | undefined;
-    } catch {
-      return undefined;
-    }
-  }, []);
-
-  const appVersion =
-    ((Constants as any).nativeAppVersion as string | undefined) ??
-    appJsonVersion ??
-    Constants.expoConfig?.version ??
-    '1.3.0';
+  const appVersion = process.env.EXPO_PUBLIC_APP_VERSION;
 
   const [a2hsVisible, setA2hsVisible] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
@@ -278,7 +265,7 @@ export default function SettingsScreen() {
               </View>
               <Text style={styles.cardRowText}>当前版本</Text>
             </View>
-            <Text style={styles.versionText}>v{appVersion}</Text>
+            <Text style={styles.versionText}>{appVersion ? `v${appVersion}` : 'dev'}</Text>
           </View>
           {isWeb ? (
             <Pressable
