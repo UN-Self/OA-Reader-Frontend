@@ -5,16 +5,23 @@ import { StatusBar } from 'expo-status-bar';
 
 import { useAuthTokenState } from '@/hooks/use-auth-token';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useConsentUpdateGate } from '@/hooks/use-consent-update-gate';
+import { resetFavorites } from '@/hooks/use-favorites';
 import { SilentReAuth } from '@/components/silent-re-auth';
 import { BootSplash } from '@/components/boot-splash';
-import { shouldHoldRoute, subscribeReauth } from '@/services/reauth';
+import { ConsentDialog } from '@/components/consent-dialog';
+import { LegalDocumentSheet } from '@/components/legal-document-sheet';
+import { markLoggedOut, shouldHoldRoute, subscribeReauth } from '@/services/reauth';
+import { clearAuthStorage } from '@/storage/auth-storage';
 import { registerNotificationTaskIfEnabled } from '@/notifications/notification-task';
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   const router = useRouter();
   const segments = useSegments();
-  const { token, isLoading } = useAuthTokenState();
+  const { token, isLoading, setAuthToken } = useAuthTokenState();
+  const { legalToConfirm, busy, error, agree, dismiss } = useConsentUpdateGate(token);
+  const [sheetKind, setSheetKind] = useState<string | null>(null);
   // 订阅续期/登出状态：ready 或 pending 变化时守卫需要重新判断。
   const [, setReauthTick] = useState(0);
   useEffect(() => subscribeReauth(() => setReauthTick((n) => n + 1)), []);
@@ -31,6 +38,16 @@ export default function RootLayout() {
   useEffect(() => {
     registerNotificationTaskIfEnabled();
   }, []);
+
+  const handleLogout = async () => {
+    await markLoggedOut();
+    await clearAuthStorage();
+    resetFavorites();
+    dismiss();
+    setSheetKind(null);
+    await setAuthToken(null);
+    router.replace('/login');
+  };
 
   useEffect(() => {
     if (isLoading) return;
@@ -65,6 +82,21 @@ export default function RootLayout() {
           }}
         />
       </Stack>
+      <ConsentDialog
+        mode="update"
+        visible={!!legalToConfirm}
+        legal={legalToConfirm ?? []}
+        busy={busy}
+        error={error}
+        onAgree={() => void agree()}
+        onLogout={() => void handleLogout()}
+        onOpenDocument={setSheetKind}
+      />
+      <LegalDocumentSheet
+        visible={!!sheetKind}
+        kind={sheetKind}
+        onClose={() => setSheetKind(null)}
+      />
       {showSplash ? <BootSplash /> : null}
       <StatusBar style="auto" />
     </ThemeProvider>

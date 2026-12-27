@@ -26,9 +26,7 @@ const CAS_EXCHANGE_SCRIPT = `
           return { ok: false, code: 'unknown' };
         }
         try {
-          localStorage.setItem('access_token', data.access_token);
-          if (data.refresh_token) localStorage.setItem('refresh_token', data.refresh_token);
-          localStorage.setItem('user_profile', JSON.stringify(data.user || {}));
+          localStorage.setItem('pending_cas_auth', JSON.stringify({ data: data, ts: Date.now() }));
         } catch (e) {}
         return { ok: true, data: data };
       }
