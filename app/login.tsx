@@ -245,10 +245,6 @@ export default function LoginScreen() {
         </View>
 
         <View style={styles.formBlock}>
-          <Text style={styles.intro}>
-            将跳转到学校统一认证页面，密码由学校处理，OA-Reader 无法看到。
-          </Text>
-
           <Pressable onPress={openWebView} style={({ pressed }) => [
             styles.loginButton,
             pressed && styles.loginButtonPressed,
@@ -259,11 +255,6 @@ export default function LoginScreen() {
             </View>
           </Pressable>
           {!!error && <Text style={styles.errorText}>{error}</Text>}
-
-          <View style={styles.secureRow}>
-            <ShieldCheck size={14} color={colors.gold500} />
-            <Text style={styles.secureText}>ENTERPRISE SECURE</Text>
-          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -330,11 +321,6 @@ const styles = StyleSheet.create({
     gap: 18,
     paddingBottom: 16,
   },
-  intro: {
-    color: colors.stone500,
-    fontSize: 13,
-    lineHeight: 20,
-  },
   loginButton: {
     height: 64,
     backgroundColor: colors.stone900,
@@ -363,20 +349,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  secureRow: {
-    marginTop: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    opacity: 0.7,
-  },
-  secureText: {
-    fontSize: 10,
-    letterSpacing: 2.5,
-    fontWeight: '700',
-    color: colors.stone500,
   },
   errorText: {
     color: colors.imperial600,

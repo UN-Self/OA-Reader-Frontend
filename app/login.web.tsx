@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CaretRight, ShieldCheck } from '@/components/icons';
+import { CaretRight } from '@/components/icons';
 import { useRouter } from 'expo-router';
 
 import { AmbientBackground } from '@/components/ambient-background';
@@ -155,9 +155,6 @@ export default function LoginScreenWeb() {
             right={
               <View style={styles.formBlock}>
                 <Text style={styles.noticeTitle}>使用校园账号登录</Text>
-                <Text style={styles.noticeBody}>
-                  将跳转到学校统一认证页面，密码由学校处理，OA-Reader 无法看到。
-                </Text>
 
                 {isExchanging ? (
                   <View style={styles.loadingRow}>
@@ -179,11 +176,6 @@ export default function LoginScreenWeb() {
                 )}
 
                 {!!error && <Text style={styles.errorText}>{error}</Text>}
-
-                <View style={styles.secureRow}>
-                  <ShieldCheck size={14} color={palette.gold500} />
-                  <Text style={styles.secureText}>ENTERPRISE SECURE</Text>
-                </View>
               </View>
             }
           />
@@ -264,11 +256,6 @@ function createStyles(colors: Palette, colorScheme: 'light' | 'dark', isCompact:
       fontWeight: '700',
       color: colors.stone900,
     },
-    noticeBody: {
-      fontSize: 14,
-      lineHeight: 22,
-      color: colors.stone600,
-    },
     loginButton: {
       marginTop: 4,
       height: 64,
@@ -311,20 +298,6 @@ function createStyles(colors: Palette, colorScheme: 'light' | 'dark', isCompact:
       fontSize: 16,
       fontWeight: '600',
       color: colors.stone700,
-    },
-    secureRow: {
-      marginTop: 10,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-      opacity: 0.7,
-    },
-    secureText: {
-      fontSize: 12,
-      letterSpacing: 4,
-      fontWeight: '700',
-      color: isDark ? colors.stone700 : colors.stone500,
     },
     errorText: {
       color: colors.imperial600,

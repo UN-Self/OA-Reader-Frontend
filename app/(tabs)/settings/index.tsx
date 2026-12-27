@@ -134,7 +134,7 @@ export default function SettingsScreen() {
   const initials = getProfileInitial(profile, '用户');
   const avatarUri = getProfileAvatarUri(profile);
   const profileTags = profile?.profile_tags ?? [];
-  const profileBio = profile?.bio?.trim() || '这个人很低调，还没有留下简介';
+  const profileBio = profile?.bio?.trim();
   const favoriteCountLabel = activityError && !isActivityLoaded ? '--' : `${favoriteCount}`;
   const isAdmin = displayName.trim().toLowerCase() === 'admin';
   const vipExpiredAt = profile?.vip_expired_at ? new Date(profile.vip_expired_at) : null;
@@ -194,8 +194,7 @@ export default function SettingsScreen() {
       <TopBar variant="explore" title="个人中心" dateText={formatDateLabel()} />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.profileCard}>
-          <View style={styles.profileBlock}>
+        <View style={styles.profileBlock}>
             <LinearGradient
               colors={[palette.gold300, palette.imperial100]}
               start={{ x: 0, y: 0 }}
@@ -231,9 +230,11 @@ export default function SettingsScreen() {
                 </View>
               )}
             </View>
-            <Text style={styles.profileBio} numberOfLines={2}>
-              {profileBio}
-            </Text>
+            {profileBio ? (
+              <Text style={styles.profileBio} numberOfLines={2}>
+                {profileBio}
+              </Text>
+            ) : null}
             <Pressable
               onPress={() => router.push('/(tabs)/settings/profile-edit')}
               style={({ pressed }) => [styles.editProfileButton, pressed && styles.editProfileButtonPressed]}
@@ -241,11 +242,9 @@ export default function SettingsScreen() {
               <PencilSimple size={16} color={palette.stone900} weight="fill" />
               <Text style={styles.editProfileButtonText}>编辑资料</Text>
             </Pressable>
-          </View>
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.cardSectionTitle}>我的 OA</Text>
+        <View style={styles.group}>
           {activityError && !isActivityLoaded ? (
             <Text style={styles.cardSectionHint}>收藏服务暂不可用</Text>
           ) : null}
@@ -264,9 +263,6 @@ export default function SettingsScreen() {
               <CaretRight size={16} color={palette.stone300} weight="bold" />
             </View>
           </Pressable>
-        </View>
-
-        <View style={styles.card}>
           <Pressable
             onPress={() => router.push('/(tabs)/settings/notifications')}
             style={({ pressed }) => [styles.cardRow, pressed && styles.cardRowPressed]}
@@ -281,7 +277,7 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
 
-        <View style={styles.card}>
+        <View style={styles.group}>
           <View style={styles.cardRow}>
             <View style={styles.cardRowLeft}>
               <View style={styles.cardIcon}>
@@ -296,9 +292,6 @@ export default function SettingsScreen() {
               thumbColor={palette.white}
             />
           </View>
-        </View>
-
-        <View style={styles.card}>
           <View style={[styles.cardRow, followSystem && styles.cardRowDisabled]}>
             <View style={styles.cardRowLeft}>
               <View style={styles.cardIcon}>
@@ -316,7 +309,7 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        <View style={styles.card}>
+        <View style={styles.group}>
           <View style={styles.cardRow}>
             <View style={styles.cardRowLeft}>
               <View style={styles.cardIcon}>
@@ -326,10 +319,7 @@ export default function SettingsScreen() {
             </View>
             <Text style={styles.versionText}>v{appVersion}</Text>
           </View>
-        </View>
-
-        {isWeb ? (
-          <View style={styles.card}>
+          {isWeb ? (
             <Pressable
               onPress={() => setA2hsVisible(true)}
               style={({ pressed }) => [styles.cardRow, pressed && styles.cardRowPressed]}
@@ -342,11 +332,8 @@ export default function SettingsScreen() {
               </View>
               <CaretRight size={16} color={palette.stone300} weight="bold" />
             </Pressable>
-          </View>
-        ) : null}
-
-        {isAdmin ? (
-          <View style={styles.card}>
+          ) : null}
+          {isAdmin ? (
             <Pressable
               onPress={() => router.push('/(tabs)/settings/developer')}
               style={({ pressed }) => [styles.cardRow, pressed && styles.cardRowPressed]}
@@ -359,8 +346,8 @@ export default function SettingsScreen() {
               </View>
               <CaretRight size={16} color={palette.stone300} weight="bold" />
             </Pressable>
-          </View>
-        ) : null}
+          ) : null}
+        </View>
 
         <Pressable
           style={({ pressed }) => [styles.logoutButton, pressed && styles.logoutPressed]}
@@ -444,22 +431,18 @@ function createStyles(colors: Palette) {
       backgroundColor: colors.surface,
     },
     content: {
-      paddingTop: 4,
+      paddingTop: 12,
       paddingHorizontal: 20,
       paddingBottom: getTabContentBottomPadding(8),
-      gap: 20,
-    },
-    profileCard: {
-      padding: 22,
-      borderRadius: 32,
-      backgroundColor: colors.white,
-      borderWidth: 1,
-      borderColor: colors.stone100,
-      ...shadows.cardSoft,
+      gap: 28,
     },
     profileBlock: {
       alignItems: 'center',
       gap: 10,
+      paddingHorizontal: 4,
+    },
+    group: {
+      gap: 4,
     },
     avatarRing: {
       width: 104,
@@ -571,25 +554,9 @@ function createStyles(colors: Palette) {
       fontWeight: '700',
       color: colors.stone900,
     },
-    card: {
-      backgroundColor: colors.white,
-      borderRadius: 32,
-      borderWidth: 1,
-      borderColor: colors.stone100,
-      padding: 8,
-      ...shadows.cardSoft,
-    },
-    cardSectionTitle: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: colors.stone600,
-      marginBottom: 8,
-      marginLeft: 8,
-      marginTop: 2,
-    },
     cardSectionHint: {
-      marginBottom: 8,
-      marginLeft: 8,
+      marginBottom: 4,
+      marginLeft: 4,
       fontSize: 11,
       fontWeight: '600',
       color: colors.imperial600,
@@ -598,13 +565,13 @@ function createStyles(colors: Palette) {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      borderRadius: 24,
-      paddingHorizontal: 8,
-      paddingVertical: 8,
+      borderRadius: 16,
+      paddingHorizontal: 4,
+      paddingVertical: 10,
     },
     cardRowPressed: {
-      borderRadius: 24,
-      backgroundColor: colors.white,
+      borderRadius: 16,
+      backgroundColor: colors.stone100,
     },
     cardRowDisabled: {
       opacity: 0.6,
@@ -656,20 +623,17 @@ function createStyles(colors: Palette) {
       letterSpacing: 1.2,
     },
     logoutButton: {
+      marginTop: 24,
       paddingVertical: 14,
-      borderRadius: 18,
-      backgroundColor: colors.white,
-      borderWidth: 1,
-      borderColor: colors.imperial100,
       alignItems: 'center',
-      ...shadows.cardSoft,
     },
     logoutPressed: {
+      opacity: 0.6,
       transform: [{ scale: 0.98 }],
     },
     logoutText: {
       color: colors.imperial600,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: '700',
     },
     a2hsOverlay: {

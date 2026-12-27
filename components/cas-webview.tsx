@@ -1,9 +1,11 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { BackHandler, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 
-import { CAS_BASE_URL, buildCasLoginUrl, mightBeCasCallback, parseCasCallback } from '@/services/cas';
+import { buildCasLoginUrl, mightBeCasCallback, parseCasCallback } from '@/services/cas';
 import type { CasService } from '@/types/cas';
+import { CaretLeft } from '@/components/icons';
 import { usePalette } from '@/hooks/use-palette';
 import type { Palette } from '@/constants/palette';
 
@@ -23,19 +25,11 @@ type CasWebViewProps = {
   onNoSession?: () => void;
   /** WebView 加载失败（DNS / TLS / HTTP 错误页）时触发。silent 续期方用它收尾，避免白屏。 */
   onError?: () => void;
-  /** 用户点地址栏右侧关闭按钮时触发。 */
+  /** 用户点返回按钮或系统返回键时触发。 */
   onClose?: () => void;
   /** 父组件决定显示/隐藏。 */
   style?: StyleProp<ViewStyle>;
 };
-
-const CAS_HOST = (() => {
-  try {
-    return new URL(CAS_BASE_URL).hostname;
-  } catch {
-    return CAS_BASE_URL;
-  }
-})();
 
 /** 一次导航目标：uri 变化不一定触发 WebView 重载，所以带 key 强制重挂载。 */
 type Nav = { uri: string; key: number };
@@ -52,6 +46,7 @@ export const CasWebView = forwardRef<CasWebViewHandle, CasWebViewProps>(function
 ) {
   const palette = usePalette();
   const styles = useMemo(() => createStyles(palette), [palette]);
+  const insets = useSafeAreaInsets();
 
   // 可见性由父组件的 silent prop 决定，但 silent 失败后组件内部要切到可见，所以本地也持一份。
   const [visible, setVisible] = useState(!silent);
@@ -61,7 +56,6 @@ export const CasWebView = forwardRef<CasWebViewHandle, CasWebViewProps>(function
     }
   }, [silent]);
 
-  const [currentHost, setCurrentHost] = useState('');
   const [error, setError] = useState<{ status: number | null } | null>(null);
 
   // 回调用 ref 装住：父组件每次渲染传新函数时，不会让 WebView 的 props 变化。
@@ -132,7 +126,6 @@ export const CasWebView = forwardRef<CasWebViewHandle, CasWebViewProps>(function
   );
 
   const onNavigationStateChange = useCallback((e: WebViewNavigation) => {
-    setCurrentHost(safeHostname(e.url));
     // 兜底：Android 的 onShouldStartLoadWithRequest 走异步桥，JS 超过 250ms 没回就默认放行，
     // WebView 会真的导航到 service 地址。导航完成时 URL 里 ticket 还在（后端 stub 不验票），
     // 这里再检查一次；evaluateRequest 对同一 ticket 去重，两条路径都命中也只回调一次。
@@ -158,27 +151,35 @@ export const CasWebView = forwardRef<CasWebViewHandle, CasWebViewProps>(function
   // 父组件命令式换 service 重新加载（#4 用它续签 portal / edu）。
   useImperativeHandle(ref, () => ({ loadUrl: (s) => navigate(s, false) }), [navigate]);
 
-  const showChrome = visible && !error;
-  const hostIsCas = currentHost === CAS_HOST;
-  const hostColor = hostIsCas ? palette.stone600 : palette.imperial600;
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  // 安卓系统返回键：仅在可见模式拦截，silent 隐藏实例不注册。
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !visible || silent) {
+      return;
+    }
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onCloseRef.current?.();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [visible, silent]);
 
   return (
     <View style={[styles.root, style]}>
-      {showChrome ? (
-        <View style={styles.chrome}>
-          <View style={styles.addressBar}>
-            <Text style={[styles.lockIcon, { color: hostColor }]}>🔒</Text>
-            <Text numberOfLines={1} style={[styles.hostText, { color: hostColor }]}>
-              {currentHost || CAS_HOST}
-            </Text>
-            <Pressable hitSlop={8} onPress={onClose} style={styles.closeButton}>
-              <Text style={[styles.closeText, { color: palette.stone600 }]}>✕</Text>
-            </Pressable>
-          </View>
-          <Text style={[styles.notice, { color: palette.stone500 }]}>
-            本页面由学校提供，OA-Reader 无法看到您的密码
-          </Text>
-        </View>
+      {visible && !error ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="返回登录页"
+          hitSlop={8}
+          onPress={onClose}
+          style={[styles.floatingBack, { top: insets.top + 8 }]}
+        >
+          <CaretLeft size={20} color={palette.stone700} weight="bold" />
+        </Pressable>
       ) : null}
       {error ? (
         <View style={styles.errorWrap}>
@@ -210,14 +211,6 @@ export const CasWebView = forwardRef<CasWebViewHandle, CasWebViewProps>(function
   );
 });
 
-function safeHostname(url: string): string {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return '';
-  }
-}
-
 function createStyles(palette: Palette) {
   return StyleSheet.create({
     root: {
@@ -225,42 +218,23 @@ function createStyles(palette: Palette) {
       overflow: 'hidden',
       backgroundColor: palette.white,
     },
-    chrome: {
-      backgroundColor: palette.stone100,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: palette.stone200,
-    },
-    addressBar: {
-      height: 32,
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 10,
-      gap: 8,
-    },
-    lockIcon: {
-      fontSize: 13,
-    },
-    hostText: {
-      flex: 1,
-      fontSize: 12,
-    },
-    closeButton: {
-      width: 24,
-      height: 24,
-      borderRadius: 12,
+    floatingBack: {
+      position: 'absolute',
+      left: 12,
+      zIndex: 10,
+      width: 36,
+      height: 36,
+      borderRadius: 18,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: palette.stone200,
-    },
-    closeText: {
-      fontSize: 12,
-      lineHeight: 14,
-    },
-    notice: {
-      fontSize: 11,
-      lineHeight: 14,
-      paddingHorizontal: 10,
-      paddingBottom: 4,
+      backgroundColor: palette.white,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.stone200,
+      elevation: 3,
+      shadowColor: '#000000',
+      shadowOpacity: 0.15,
+      shadowRadius: 4,
+      shadowOffset: { width: 0, height: 2 },
     },
     webView: {
       flex: 1,

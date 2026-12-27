@@ -55,7 +55,7 @@ function FeedHome({ token }: { token: string }) {
   const directionLabel = dragDirection === 'left' ? '不感兴趣'
     : dragDirection === 'right' ? '感兴趣'
     : dragDirection === 'up' ? '查看原文'
-    : '左右滑动反馈 · 上滑查看原文 · 下拉刷新';
+    : '';
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: palette.surface }]}>
@@ -81,7 +81,9 @@ function FeedHome({ token }: { token: string }) {
       <View style={styles.content}>
         {activeItem ? (
           <>
-            <Text style={[styles.hint, { color: palette.stone500 }]}>{directionLabel}</Text>
+            {dragDirection !== null && (
+              <Text style={[styles.hint, { color: palette.stone500 }]}>{directionLabel}</Text>
+            )}
             <SwipeDeck
               items={feed.items}
               renderCard={(item) => <FeedCard item={item} />}
