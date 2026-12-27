@@ -13,7 +13,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { BellRinging, CaretRight, Code, HeartStraight, HouseSimple, MoonStars, Package, PencilSimple, SunDim } from '@/components/icons';
 import Constants from 'expo-constants';
@@ -37,7 +36,7 @@ import { getThemePreference, setThemePreference, type ThemePreference } from '@/
 import { disableNotifications } from '@/notifications/notification-task';
 import { setNotificationsEnabled } from '@/notifications/notification-storage';
 import { formatDateLabel } from '@/utils/date';
-import { getDisplayName, getProfileAvatarUri, getProfileInitial } from '@/utils/profile';
+import { getDisplayName } from '@/utils/profile';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -131,10 +130,6 @@ export default function SettingsScreen() {
   }, [isWeb]);
 
   const displayName = getDisplayName(profile, '用户');
-  const initials = getProfileInitial(profile, '用户');
-  const avatarUri = getProfileAvatarUri(profile);
-  const profileTags = profile?.profile_tags ?? [];
-  const profileBio = profile?.bio?.trim();
   const favoriteCountLabel = activityError && !isActivityLoaded ? '--' : `${favoriteCount}`;
   const isAdmin = displayName.trim().toLowerCase() === 'admin';
   const vipExpiredAt = profile?.vip_expired_at ? new Date(profile.vip_expired_at) : null;
@@ -195,45 +190,11 @@ export default function SettingsScreen() {
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.profileBlock}>
-            <LinearGradient
-              colors={[palette.gold300, palette.imperial100]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.avatarRing}
-            >
-              <View style={styles.avatarInner}>
-                {avatarUri ? (
-                  <Image source={{ uri: avatarUri }} style={styles.avatarImage} />
-                ) : (
-                  <Text style={styles.avatarText}>{initials}</Text>
-                )}
-              </View>
-            </LinearGradient>
             <Text style={styles.profileName}>{displayName}</Text>
             {vipTag ? (
               <View style={[styles.vipTagBase, vipTag.style]}>
                 <Text style={[styles.vipTagTextBase, vipTag.textStyle]}>{vipTag.text}</Text>
               </View>
-            ) : null}
-            <View style={styles.tagWrap}>
-              {profileTags.length > 0 ? (
-                profileTags.map((tag) => (
-                  <View key={tag} style={styles.profileTagChip}>
-                    <Text style={styles.profileTagText}>{tag}</Text>
-                  </View>
-                ))
-              ) : (
-                <View style={[styles.profileTagChip, styles.profileTagChipPlaceholder]}>
-                  <Text style={[styles.profileTagText, styles.profileTagTextPlaceholder]}>
-                    添加你的第一个标签
-                  </Text>
-                </View>
-              )}
-            </View>
-            {profileBio ? (
-              <Text style={styles.profileBio} numberOfLines={2}>
-                {profileBio}
-              </Text>
             ) : null}
             <Pressable
               onPress={() => router.push('/(tabs)/settings/profile-edit')}
@@ -444,30 +405,6 @@ function createStyles(colors: Palette) {
     group: {
       gap: 4,
     },
-    avatarRing: {
-      width: 104,
-      height: 104,
-      borderRadius: 52,
-      padding: 4,
-      ...shadows.avatarRing,
-    },
-    avatarInner: {
-      flex: 1,
-      borderRadius: 48,
-      backgroundColor: colors.white,
-      alignItems: 'center',
-      justifyContent: 'center',
-      overflow: 'hidden',
-    },
-    avatarImage: {
-      width: '100%',
-      height: '100%',
-    },
-    avatarText: {
-      fontSize: 24,
-      fontWeight: '800',
-      color: colors.stone900,
-    },
     profileName: {
       fontSize: 20,
       fontWeight: '700',
@@ -497,42 +434,6 @@ function createStyles(colors: Palette) {
     },
     vipExpiredText: {
       color: colors.imperial600,
-    },
-    tagWrap: {
-      width: '100%',
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      justifyContent: 'center',
-      gap: 8,
-      marginTop: 2,
-    },
-    profileTagChip: {
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: 999,
-      backgroundColor: colors.stone100,
-      borderWidth: 1,
-      borderColor: colors.stone200,
-    },
-    profileTagChipPlaceholder: {
-      backgroundColor: colors.gold50,
-      borderColor: colors.gold100,
-    },
-    profileTagText: {
-      fontSize: 12,
-      fontWeight: '600',
-      color: colors.stone700,
-    },
-    profileTagTextPlaceholder: {
-      color: colors.gold600,
-    },
-    profileBio: {
-      width: '100%',
-      marginTop: 2,
-      fontSize: 13,
-      lineHeight: 21,
-      textAlign: 'center',
-      color: colors.stone600,
     },
     editProfileButton: {
       marginTop: 6,

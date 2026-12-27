@@ -3,6 +3,7 @@
 import * as ExpoSecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
+import { parseUserProfile } from '@/services/auth-profile-cache';
 import type { UserProfile, UserProfilePatch } from '@/types/profile';
 
 type SecureStoreModule = typeof ExpoSecureStore;
@@ -106,7 +107,7 @@ export async function getUserProfile() {
   }
 
   try {
-    return JSON.parse(value) as UserProfile;
+    return parseUserProfile(value);
   } catch (error) {
     console.error('Failed to parse user profile:', error);
     return null;
@@ -114,8 +115,9 @@ export async function getUserProfile() {
 }
 
 export async function setUserProfileRaw(value: string | null) {
-  if (value) {
-    await setItem(USER_PROFILE_KEY, value);
+  const profile = value ? parseUserProfile(value) : null;
+  if (profile) {
+    await setItem(USER_PROFILE_KEY, JSON.stringify(profile));
     emitUserProfileChanged();
     return;
   }

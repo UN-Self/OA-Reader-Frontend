@@ -1,26 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { mergeAuthUserIntoProfile } from './auth-profile-cache.ts';
+import { parseUserProfile } from './auth-profile-cache.ts';
 
-test('mergeAuthUserIntoProfile preserves profile fields missing from auth payload', () => {
-  const current = {
+test('parseUserProfile keeps supported data from a legacy profile', () => {
+  const profile = {
     id: 'user-1',
-    username: '24yhhuang2',
-    display_name: '黄应辉',
-    avatar_url: 'http://localhost:4420/uploads/avatars/demo/avatar.webp',
-    bio: 'bio',
-    profile_tags: ['计算机'],
+    username: 'cas-user',
+    display_name: '测试用户',
+    roles: ['user'],
+    is_vip: false,
+    vip_expired_at: '2027-01-01T00:00:00Z',
+    profile_updated_at: '2026-12-12T12:00:00Z',
   };
 
-  const next = mergeAuthUserIntoProfile(current, {
-    id: 'user-1',
-    username: '24yhhuang2',
-    display_name: '黄应辉',
-    roles: [],
-  });
-
-  assert.equal(next.avatar_url, current.avatar_url);
-  assert.equal(next.bio, current.bio);
-  assert.deepEqual(next.profile_tags, current.profile_tags);
+  assert.deepEqual(parseUserProfile(JSON.stringify({
+    ...profile,
+    avatar_url: 'https://example.com/photo.webp',
+    avatar_local_uri: 'file:///old-photo.webp',
+    bio: '历史简介',
+    profile_tags: ['历史标签'],
+  })), profile);
 });

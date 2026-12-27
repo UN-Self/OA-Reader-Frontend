@@ -85,11 +85,4 @@ export const shadows = {
     shadowOffset: { width: 0, height: 8 },
     elevation: 8,
   },
-  avatarRing: {
-    shadowColor: colors.gold200,
-    shadowOpacity: 0.6,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 3,
-  },
 } as const;

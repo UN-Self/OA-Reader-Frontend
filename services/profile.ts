@@ -1,26 +1,11 @@
-import { Platform } from 'react-native';
-
 import { buildAuthHeaders, getApiBaseUrl } from '@/services/api';
-import { toStoredAvatarUrl } from '@/services/profile-avatar-url';
 import { getAccessToken, setUserProfileRaw } from '@/storage/auth-storage';
 import type { UserProfile } from '@/types/profile';
-import { buildAvatarFormValue } from '@/services/profile-avatar-upload';
 
 export type ProfileUpdatePayload = Pick<
   UserProfile,
-  'display_name' | 'profile_tags' | 'bio' | 'profile_updated_at' | 'avatar_url'
+  'display_name' | 'profile_updated_at'
 >;
-
-export type ProfileAvatarUploadPayload = {
-  uri: string;
-  fileName?: string | null;
-  mimeType?: string | null;
-  webFile?: File | null;
-};
-
-export type ProfileAvatarUploadResponse = {
-  avatar_url: string;
-};
 
 export type ProfileSyncTickets = {
   portalTicket: string;
@@ -47,7 +32,6 @@ export type ProfileSyncResult = {
 export const PROFILE_API = {
   getProfile: '/user/profile',
   updateProfile: '/user/profile',
-  uploadAvatar: '/user/profile/avatar',
   syncProfile: '/user/profile/sync',
 } as const;
 
@@ -90,10 +74,7 @@ async function patchProfile(payload: ProfileUpdatePayload) {
   const response = await fetch(`${getApiBaseUrl()}${PROFILE_API.updateProfile}`, {
     method: 'PATCH',
     headers: await buildAuthorizedHeaders(true),
-    body: JSON.stringify({
-      ...payload,
-      avatar_url: toStoredAvatarUrl(payload.avatar_url),
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!response.ok) {
@@ -101,27 +82,6 @@ async function patchProfile(payload: ProfileUpdatePayload) {
   }
 
   return (await response.json()) as UserProfile;
-}
-
-async function postProfileAvatar(payload: ProfileAvatarUploadPayload) {
-  const formData = new FormData();
-  formData.append('avatar', buildAvatarFormValue(payload, Platform.OS === 'web') as any);
-
-  const response = await fetch(`${getApiBaseUrl()}${PROFILE_API.uploadAvatar}`, {
-    method: 'POST',
-    headers: await buildAuthorizedHeaders(),
-    body: formData,
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseErrorMessage(response));
-  }
-
-  const result = (await response.json()) as ProfileAvatarUploadResponse;
-  return {
-    ...result,
-    avatar_url: toStoredAvatarUrl(result.avatar_url),
-  };
 }
 
 export async function refreshProfileCache() {
@@ -134,10 +94,6 @@ export async function updateProfile(payload: ProfileUpdatePayload) {
   const profile = await patchProfile(payload);
   await setUserProfileRaw(JSON.stringify(profile));
   return profile;
-}
-
-export async function uploadProfileAvatar(payload: ProfileAvatarUploadPayload) {
-  return await postProfileAvatar(payload);
 }
 
 /**
