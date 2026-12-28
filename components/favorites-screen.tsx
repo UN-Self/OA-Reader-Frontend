@@ -226,8 +226,7 @@ export function FavoritesScreen({
 
       <BottomDock
         activeTab="settings"
-        onHome={() => router.navigate('/(tabs)')}
-        onAll={() => router.navigate('/(tabs)/all')}
+        onOA={() => router.navigate('/(tabs)')}
         onSettings={() => router.navigate('/(tabs)/settings')}
       />
 

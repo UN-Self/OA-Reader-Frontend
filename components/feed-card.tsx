@@ -19,7 +19,7 @@ export function FeedCard({ item }: { item: FeedItem }) {
       </View>
       <Text numberOfLines={3} style={[styles.title, { color: palette.stone900 }]}>{item.title}</Text>
       <View style={[styles.divider, { backgroundColor: palette.stone100 }]} />
-      <Text numberOfLines={8} style={[styles.summary, { color: palette.stone700 }]}>{item.summary || '暂无摘要'}</Text>
+      <Text style={[styles.summary, { color: palette.stone700 }]}>{item.summary || '暂无摘要'}</Text>
       <View style={styles.footer}>
         {!!item.reason && <Text numberOfLines={1} style={[styles.reason, { color: palette.gold600 }]}>{item.reason}</Text>}
       </View>

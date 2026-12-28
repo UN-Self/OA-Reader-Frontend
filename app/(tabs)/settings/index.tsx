@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { BellRinging, CaretRight, Code, HeartStraight, HouseSimple, MoonStars, Package, PencilSimple, SunDim } from '@/components/icons';
+import { BellRinging, CaretRight, Code, HeartStraight, HouseSimple, MoonStars, Package, SunDim } from '@/components/icons';
 
 import { AmbientBackground } from '@/components/ambient-background';
 import { BottomDock } from '@/components/bottom-dock';
@@ -183,13 +183,6 @@ export default function SettingsScreen() {
                 <Text style={[styles.vipTagTextBase, vipTag.textStyle]}>{vipTag.text}</Text>
               </View>
             ) : null}
-            <Pressable
-              onPress={() => router.push('/(tabs)/settings/profile-edit')}
-              style={({ pressed }) => [styles.editProfileButton, pressed && styles.editProfileButtonPressed]}
-            >
-              <PencilSimple size={16} color={palette.stone900} weight="fill" />
-              <Text style={styles.editProfileButtonText}>编辑资料</Text>
-            </Pressable>
         </View>
 
         <View style={styles.group}>
@@ -364,8 +357,7 @@ export default function SettingsScreen() {
 
       <BottomDock
         activeTab="settings"
-        onHome={() => router.navigate('/(tabs)')}
-        onAll={() => router.navigate('/(tabs)/all')}
+        onOA={() => router.navigate('/(tabs)')}
         onSettings={() => undefined}
       />
     </SafeAreaView>
@@ -421,26 +413,6 @@ function createStyles(colors: Palette) {
     },
     vipExpiredText: {
       color: colors.imperial600,
-    },
-    editProfileButton: {
-      marginTop: 6,
-      minHeight: 48,
-      paddingHorizontal: 20,
-      borderRadius: 18,
-      backgroundColor: colors.gold300,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-      ...shadows.glowGoldSoft,
-    },
-    editProfileButtonPressed: {
-      transform: [{ scale: 0.98 }],
-    },
-    editProfileButtonText: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: colors.stone900,
     },
     cardSectionHint: {
       marginBottom: 4,
