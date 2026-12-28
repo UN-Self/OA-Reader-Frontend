@@ -9,6 +9,8 @@ export type Palette = {
   gold400: string;
   gold500: string;
   gold600: string;
+  sky100: string;
+  sky500: string;
   warm100: string;
   rose100: string;
   imperial50: string;
@@ -40,6 +42,8 @@ export const lightColors: Palette = {
   gold400: '#D4AF37',
   gold500: '#B8860B',
   gold600: '#926F34',
+  sky100: '#D9EEF9',
+  sky500: '#0284C7',
   warm100: '#FDEED6',
   rose100: '#F9D7D7',
   imperial50: '#FCECEC',
@@ -71,6 +75,8 @@ export const darkColors: Palette = {
   gold400: '#D4AF37',
   gold500: '#B8860B',
   gold600: '#926F34',
+  sky100: '#122B3D',
+  sky500: '#1E88B8',
   warm100: '#2A2317',
   rose100: '#2D1B1C',
   imperial50: '#2A1414',

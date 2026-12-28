@@ -115,9 +115,9 @@ export function FeedSwipeBackdrop({ dragX, dragY }: FeedSwipeBackdropProps) {
               r="1"
               gradientTransform="matrix(0.7 0 0 1 0.5 1)"
             >
-              <Stop offset="0" stopColor={palette.warm100} stopOpacity={0.9} />
-              <Stop offset="0.5" stopColor={palette.gold300} stopOpacity={0.55} />
-              <Stop offset="1" stopColor={palette.gold300} stopOpacity={0} />
+              <Stop offset="0" stopColor={palette.sky500} stopOpacity={0.9} />
+              <Stop offset="0.5" stopColor={palette.sky100} stopOpacity={0.55} />
+              <Stop offset="1" stopColor={palette.sky100} stopOpacity={0} />
             </RadialGradient>
           </Defs>
           <Rect x="0" y="0" width="100%" height="100%" fill="url(#feedSwipeDown)" />
