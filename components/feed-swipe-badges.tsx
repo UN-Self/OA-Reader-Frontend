@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
-import { ArrowUp, ArrowUpRight, Check, X } from '@/components/icons';
+import { ArrowUp, Check, FileText, X } from '@/components/icons';
 import { SWIPE_COMMIT_DISTANCE } from '@/components/SwipeDeck';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { usePalette } from '@/hooks/use-palette';
@@ -117,7 +117,7 @@ export function FeedSwipeBadges({ dragX, dragY }: FeedSwipeBadgesProps) {
             downStyle,
           ]}
         >
-          <ArrowUpRight size={ICON_SIZE} color={WHITE} weight="bold" />
+          <FileText size={ICON_SIZE} color={WHITE} weight="bold" />
         </Animated.View>
       </View>
     </View>

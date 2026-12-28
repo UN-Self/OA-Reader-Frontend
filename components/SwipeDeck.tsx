@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
+  interpolate,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -12,9 +13,6 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
-import { usePalette } from '@/hooks/use-palette';
-import { shadows } from '@/constants/shadows';
-
 const CARD_RADIUS = 28;
 const PAN_ACTIVATION_DISTANCE = 8;
 export const SWIPE_COMMIT_DISTANCE = 56;
@@ -23,6 +21,7 @@ const HINT_DELAY = 10_000;
 const HINT_OFFSET = 18;
 const SPRING_CONFIG = { damping: 18, stiffness: 220, mass: 0.8 };
 const SWIPE_SPRING = { damping: 20, stiffness: 240, mass: 0.8 };
+const MAX_VISIBLE_CARDS = 3;
 
 type SwipeOutDirection = 'left' | 'right' | 'up';
 type GestureDirection = SwipeOutDirection | 'down';
@@ -50,23 +49,49 @@ function getDirection(dx: number, dy: number): GestureDirection | null {
   return null;
 }
 
-type ActiveCardProps = {
-  children: React.ReactNode;
+type CardLayerProps<T extends { id: number }> = {
+  item: T;
+  depthIndex: number;
+  isActive: boolean;
+  renderCard: (item: T) => React.ReactNode;
   disabled: boolean;
   feedbackX: SharedValue<number>;
   feedbackY: SharedValue<number>;
-  onSwipe: (direction: SwipeOutDirection) => void;
-  onOpen: () => void;
+  onSwipe: (item: T, direction: SwipeOutDirection) => void;
+  onOpen: (item: T) => void;
 };
 
-function ActiveCard({ children, disabled, feedbackX, feedbackY, onSwipe, onOpen }: ActiveCardProps) {
+// 每张卡片按 item.id 持久挂载，用 depth 驱动后层到前层的平滑提升；
+// 手势位移单独放在内层，避免飞出/拖动与 depth 形变互相覆盖。
+function CardLayer<T extends { id: number }>({
+  item,
+  depthIndex,
+  isActive,
+  renderCard,
+  disabled,
+  feedbackX,
+  feedbackY,
+  onSwipe,
+  onOpen,
+}: CardLayerProps<T>) {
   const { width, height } = useWindowDimensions();
+  const depth = useSharedValue(depthIndex);
   const x = useSharedValue(0);
   const y = useSharedValue(0);
   const hintX = useSharedValue(0);
   const flying = useSharedValue(false);
   const mounted = useRef(true);
+  const activeRef = useRef(isActive);
   const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  activeRef.current = isActive;
+
+  useEffect(() => {
+    depth.value = withSpring(depthIndex, SPRING_CONFIG);
+    return () => {
+      cancelAnimation(depth);
+    };
+  }, [depth, depthIndex]);
 
   const clearHintTimer = useCallback(() => {
     if (hintTimer.current !== null) {
@@ -91,17 +116,40 @@ function ActiveCard({ children, disabled, feedbackX, feedbackY, onSwipe, onOpen 
 
   useEffect(() => {
     mounted.current = true;
-    hintX.value = 0;
-    scheduleHint();
     return () => {
       mounted.current = false;
       clearHintTimer();
       cancelAnimation(hintX);
+      cancelAnimation(x);
+      cancelAnimation(y);
       hintX.value = 0;
-      feedbackX.value = withSpring(0, SWIPE_SPRING);
-      feedbackY.value = withSpring(0, SWIPE_SPRING);
+      if (activeRef.current) {
+        feedbackX.value = withSpring(0, SWIPE_SPRING);
+        feedbackY.value = withSpring(0, SWIPE_SPRING);
+      }
     };
-  }, [clearHintTimer, feedbackX, feedbackY, hintX, scheduleHint]);
+  }, [clearHintTimer, feedbackX, feedbackY, hintX, x, y]);
+
+  useEffect(() => {
+    if (!isActive) {
+      clearHintTimer();
+      cancelAnimation(hintX);
+      cancelAnimation(x);
+      cancelAnimation(y);
+      hintX.value = 0;
+      x.value = withSpring(0, SWIPE_SPRING);
+      y.value = withSpring(0, SWIPE_SPRING);
+      flying.value = false;
+      return;
+    }
+    hintX.value = 0;
+    scheduleHint();
+    return () => {
+      clearHintTimer();
+      cancelAnimation(hintX);
+      hintX.value = 0;
+    };
+  }, [clearHintTimer, flying, hintX, isActive, scheduleHint, x, y]);
 
   const startInteraction = useCallback(() => {
     clearHintTimer();
@@ -114,21 +162,21 @@ function ActiveCard({ children, disabled, feedbackX, feedbackY, onSwipe, onOpen 
   }, [scheduleHint]);
 
   const finishSwipe = useCallback((next: SwipeOutDirection) => {
-    onSwipe(next);
+    onSwipe(item, next);
     // 如果反馈失败后同一卡片立即恢复，仍然需要回到初始位置。
     x.value = withSpring(0, SWIPE_SPRING);
     y.value = withSpring(0, SWIPE_SPRING);
     feedbackX.value = withSpring(0, SWIPE_SPRING);
     feedbackY.value = withSpring(0, SWIPE_SPRING);
     flying.value = false;
-  }, [feedbackX, feedbackY, flying, onSwipe, x, y]);
+  }, [feedbackX, feedbackY, flying, item, onSwipe, x, y]);
 
   const openCard = useCallback(() => {
-    onOpen();
-  }, [onOpen]);
+    onOpen(item);
+  }, [item, onOpen]);
 
   const gesture = Gesture.Pan()
-    .enabled(!disabled)
+    .enabled(isActive && !disabled)
     .minDistance(PAN_ACTIVATION_DISTANCE)
     .onBegin(() => {
       runOnJS(startInteraction)();
@@ -188,6 +236,18 @@ function ActiveCard({ children, disabled, feedbackX, feedbackY, onSwipe, onOpen 
       runOnJS(endInteraction)();
     });
 
+  const depthStyle = useAnimatedStyle(() => {
+    const d = depth.value;
+    return {
+      opacity: interpolate(d, [0, 1, 2], [1, 0.96, 0.9], 'clamp'),
+      transform: [
+        { translateY: interpolate(d, [0, 1, 2], [0, 8, 16], 'clamp') },
+        { scale: interpolate(d, [0, 1, 2], [1, 0.96, 0.92], 'clamp') },
+        { rotate: `${interpolate(d, [0, 1, 2], [0, 3, -4], 'clamp')}deg` },
+      ],
+    };
+  });
+
   const positionStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: x.value + hintX.value },
@@ -197,71 +257,54 @@ function ActiveCard({ children, disabled, feedbackX, feedbackY, onSwipe, onOpen 
   }));
 
   return (
-    <GestureDetector gesture={gesture} touchAction="none" userSelect="none">
-      <Animated.View style={[styles.frontCard, positionStyle]}>
-        {children}
-      </Animated.View>
-    </GestureDetector>
+    <Animated.View
+      pointerEvents={isActive ? 'auto' : 'none'}
+      accessibilityElementsHidden={!isActive}
+      importantForAccessibility={isActive ? 'auto' : 'no-hide-descendants'}
+      style={[styles.cardLayer, { zIndex: 30 - depthIndex * 10 }, depthStyle]}
+    >
+      <GestureDetector gesture={gesture} touchAction="none" userSelect="none">
+        <Animated.View style={[styles.cardContent, positionStyle]}>
+          {renderCard(item)}
+        </Animated.View>
+      </GestureDetector>
+    </Animated.View>
   );
 }
 
 export function SwipeDeck<T extends { id: number }>({
   items, renderCard, onSwipe, onOpen, disabled = false, feedbackX, feedbackY,
 }: SwipeDeckProps<T>) {
-  const palette = usePalette();
-  const [active, second, third] = items;
-  if (!active) return null;
+  const visibleItems = items.slice(0, MAX_VISIBLE_CARDS);
+  if (!visibleItems.length) return null;
 
   // 根布局不再引入 gesture-handler（避免登录页/公共 chunk 加载）；只有这里用手势，直接在这里包根视图。
   return (
     <GestureHandlerRootView style={styles.deck}>
-      {third && (
-        <View
-          pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          style={[
-            styles.backCard,
-            styles.backCardFar,
-            { backgroundColor: palette.white, borderColor: palette.stone100 },
-          ]}
+      {visibleItems.map((item, index) => (
+        <CardLayer
+          key={item.id}
+          item={item}
+          depthIndex={index}
+          isActive={index === 0}
+          renderCard={renderCard}
+          disabled={disabled}
+          feedbackX={feedbackX}
+          feedbackY={feedbackY}
+          onSwipe={onSwipe}
+          onOpen={onOpen}
         />
-      )}
-      {second && (
-        <View
-          pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          style={[
-            styles.backCard,
-            styles.backCardNear,
-            { backgroundColor: palette.white, borderColor: palette.stone100 },
-          ]}
-        />
-      )}
-      <ActiveCard
-        key={active.id}
-        disabled={disabled}
-        feedbackX={feedbackX}
-        feedbackY={feedbackY}
-        onSwipe={(direction) => onSwipe(active, direction)}
-        onOpen={() => onOpen(active)}
-      >
-        {renderCard(active)}
-      </ActiveCard>
+      ))}
     </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
   deck: { flex: 1, width: '100%', maxWidth: 560, alignSelf: 'center', minHeight: 0 },
-  backCard: {
+  cardLayer: { ...StyleSheet.absoluteFillObject, bottom: 14 },
+  cardContent: {
     ...StyleSheet.absoluteFillObject,
     borderRadius: CARD_RADIUS,
-    borderWidth: 1,
-    ...shadows.softSubtle,
+    overflow: 'hidden',
   },
-  backCardNear: { top: 8, transform: [{ rotate: '3deg' }, { scale: 0.96 }] },
-  backCardFar: { top: 16, transform: [{ rotate: '-4deg' }, { scale: 0.92 }] },
-  frontCard: { ...StyleSheet.absoluteFillObject, bottom: 14 },
 });
