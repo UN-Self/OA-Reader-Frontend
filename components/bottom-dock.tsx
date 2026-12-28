@@ -1,7 +1,15 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { Animated, Pressable, StyleSheet, View } from 'react-native';
+import React, { useEffect, useMemo } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { BlurView } from 'expo-blur';
+import Animated, {
+  interpolate,
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { Gear, StackSimple } from '@/components/icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { shadows } from '@/constants/shadows';
 import type { Palette } from '@/constants/palette';
@@ -19,44 +27,58 @@ type BottomDockProps = {
 
 const DOCK_SIDE_PADDING = 20;
 const INDICATOR_TRAVEL = BOTTOM_DOCK_LAYOUT.buttonSize + BOTTOM_DOCK_LAYOUT.innerGap;
+const INDICATOR_SPRING = { damping: 18, stiffness: 180, mass: 0.8 };
 
 export function BottomDock({ activeTab, onOA, onSettings }: BottomDockProps) {
   const colorScheme = useColorScheme() ?? 'light';
   const palette = usePalette();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(palette), [palette]);
-  const indicator = useRef(new Animated.Value(activeTab === 'oa' ? 0 : 1)).current;
+  const progress = useSharedValue(activeTab === 'oa' ? 0 : 1);
 
   useEffect(() => {
-    Animated.spring(indicator, {
-      toValue: activeTab === 'oa' ? 0 : 1,
-      useNativeDriver: false,
-      friction: 8,
-      tension: 80,
-    }).start();
-  }, [activeTab, indicator]);
+    progress.value = withSpring(activeTab === 'oa' ? 0 : 1, INDICATOR_SPRING);
+  }, [activeTab, progress]);
 
-  const indicatorTranslateX = indicator.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, INDICATOR_TRAVEL],
-  });
-  const indicatorBackgroundColor = indicator.interpolate({
-    inputRange: [0, 1],
-    outputRange: [palette.gold50, palette.stone100],
-  });
+  const indicatorStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(
+      progress.value,
+      [0, 1],
+      [palette.gold50, palette.stone100]
+    ),
+    transform: [
+      { translateX: progress.value * INDICATOR_TRAVEL },
+      { scale: interpolate(progress.value, [0, 0.5, 1], [1, 0.88, 1], 'clamp') },
+    ],
+  }));
+
+  const oaActiveIconStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 1], [1, 0], 'clamp'),
+    transform: [{ scale: interpolate(progress.value, [0, 1], [1.05, 0.9], 'clamp') }],
+  }));
+  const oaInactiveIconStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 1], [0, 1], 'clamp'),
+    transform: [{ scale: interpolate(progress.value, [0, 1], [0.9, 1.05], 'clamp') }],
+  }));
+  const settingsActiveIconStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 1], [0, 1], 'clamp'),
+    transform: [{ scale: interpolate(progress.value, [0, 1], [0.9, 1.05], 'clamp') }],
+  }));
+  const settingsInactiveIconStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 1], [1, 0], 'clamp'),
+    transform: [{ scale: interpolate(progress.value, [0, 1], [1.05, 0.9], 'clamp') }],
+  }));
 
   return (
-    <View style={styles.dockWrap}>
+    <View
+      pointerEvents="box-none"
+      style={[
+        styles.dockWrap,
+        { bottom: BOTTOM_DOCK_LAYOUT.bottomOffset + insets.bottom },
+      ]}
+    >
       <BlurView intensity={60} tint={colorScheme === 'dark' ? 'dark' : 'light'} style={styles.dock}>
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.indicator,
-            {
-              backgroundColor: indicatorBackgroundColor,
-              transform: [{ translateX: indicatorTranslateX }],
-            },
-          ]}
-        />
+        <Animated.View pointerEvents="none" style={[styles.indicator, indicatorStyle]} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="OA"
@@ -64,11 +86,12 @@ export function BottomDock({ activeTab, onOA, onSettings }: BottomDockProps) {
           style={styles.dockButton}
           onPress={onOA}
         >
-          <StackSimple
-            size={22}
-            color={activeTab === 'oa' ? palette.gold600 : palette.stone400}
-            weight={activeTab === 'oa' ? 'fill' : 'bold'}
-          />
+          <Animated.View style={[styles.iconLayer, oaActiveIconStyle]}>
+            <StackSimple size={22} color={palette.gold600} weight="fill" />
+          </Animated.View>
+          <Animated.View style={[styles.iconLayer, oaInactiveIconStyle]}>
+            <StackSimple size={22} color={palette.stone400} weight="bold" />
+          </Animated.View>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -77,11 +100,12 @@ export function BottomDock({ activeTab, onOA, onSettings }: BottomDockProps) {
           style={styles.dockButton}
           onPress={onSettings}
         >
-          <Gear
-            size={22}
-            color={activeTab === 'settings' ? palette.stone800 : palette.stone400}
-            weight={activeTab === 'settings' ? 'fill' : 'bold'}
-          />
+          <Animated.View style={[styles.iconLayer, settingsActiveIconStyle]}>
+            <Gear size={22} color={palette.stone800} weight="fill" />
+          </Animated.View>
+          <Animated.View style={[styles.iconLayer, settingsInactiveIconStyle]}>
+            <Gear size={22} color={palette.stone400} weight="bold" />
+          </Animated.View>
         </Pressable>
       </BlurView>
     </View>
@@ -95,6 +119,7 @@ function createStyles(colors: Palette) {
       bottom: BOTTOM_DOCK_LAYOUT.bottomOffset,
       left: 0,
       right: 0,
+      zIndex: 50,
       alignItems: 'center',
       paddingHorizontal: BOTTOM_DOCK_LAYOUT.horizontalPadding,
     },
@@ -125,6 +150,11 @@ function createStyles(colors: Palette) {
       alignItems: 'center',
       justifyContent: 'center',
       zIndex: 1,
+    },
+    iconLayer: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
   });
 }
