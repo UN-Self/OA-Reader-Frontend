@@ -13,14 +13,15 @@ import { useRouter } from 'expo-router';
 
 import { AmbientBackground } from '@/components/ambient-background';
 import { CasWebView, type CasWebViewHandle } from '@/components/cas-webview';
-import { ConsentDialog } from '@/components/consent-dialog';
+import { LegalAgreeTip } from '@/components/legal-agree-tip';
 import { LegalDocumentSheet } from '@/components/legal-document-sheet';
 import { colors } from '@/constants/palette';
 import { shadows } from '@/constants/shadows';
 import { resetFavorites } from '@/hooks/use-favorites';
 import { setAuthToken } from '@/hooks/use-auth-token';
+import { useLegalGate } from '@/hooks/use-legal-gate';
 import { CasError, exchangeCasTicket, type CasLoginResult } from '@/services/auth';
-import { fetchLegalList, reportConsents, type LegalSummary } from '@/services/legal';
+import type { LegalSummary } from '@/services/legal';
 import { createTicketCollector, type TicketMap } from '@/services/login-ticket-collector';
 import { syncUserProfile } from '@/services/profile';
 import { finishReauthSuccess } from '@/services/reauth';
@@ -74,31 +75,14 @@ export default function LoginScreen() {
   const collectorRef = useRef<{ resolve: (s: CasService, t?: string) => void; cancel: () => void } | null>(null);
   // 取票结果要让 React 知道何时结束，所以把 pendingAuth 同步一份到 state 驱动渲染隐藏 WebView。
   const [syncing, setSyncing] = useState(false);
-  const [legal, setLegal] = useState<LegalSummary[]>([]);
-  const legalRef = useRef<LegalSummary[]>([]);
-  const [agreed, setAgreed] = useState(false);
-  const [dialogVisible, setDialogVisible] = useState(false);
+  const gate = useLegalGate();
+  const { reportLoginConsents } = gate;
   const [sheetKind, setSheetKind] = useState<string | null>(null);
+  // 登录前已就绪且用户已同意的协议列表，登录成功后按此列表上报。
+  const agreedLegalRef = useRef<LegalSummary[]>([]);
 
   // 卸载时清掉还在跑的取票超时。
   useEffect(() => () => collectorRef.current?.cancel(), []);
-
-  // 挂载时拉取协议清单；失败静默忽略，登录页保持可用。
-  useEffect(() => {
-    let cancelled = false;
-    fetchLegalList()
-      .then((list) => {
-        if (cancelled) {
-          return;
-        }
-        legalRef.current = list;
-        setLegal(list);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // 上报同意后发出画像/课表同步请求，随后落盘 token 跳转首页。
   const finishLogin = useCallback(
@@ -107,9 +91,8 @@ export default function LoginScreen() {
       pendingAuthRef.current = null;
       setSyncing(false);
 
-      let reportedLegal: LegalSummary[];
       try {
-        reportedLegal = await reportConsents(auth.access_token, legalRef.current);
+        await reportLoginConsents(auth.access_token, agreedLegalRef.current);
       } catch (err) {
         console.error('[Login] 同意协议上报失败:', err);
         setError('同意协议上报失败，请重试');
@@ -118,9 +101,6 @@ export default function LoginScreen() {
         setStatusText('');
         return;
       }
-
-      legalRef.current = reportedLegal;
-      setLegal(reportedLegal);
 
       if (tickets.portal) {
         void syncUserProfile(auth.access_token, {
@@ -144,7 +124,7 @@ export default function LoginScreen() {
         setStatusText('');
       }
     },
-    [router]
+    [reportLoginConsents, router]
   );
 
   // 拿到 JWT 后：为每个站点各挂一个隐藏 CasWebView 并行取票，全部有结果后发同步请求、进首页。
@@ -223,6 +203,16 @@ export default function LoginScreen() {
     setPhase('entry');
   }, []);
 
+  const handleLoginPress = useCallback(() => {
+    if (gate.status !== 'ready') {
+      return;
+    }
+    gate.requestLogin(() => {
+      agreedLegalRef.current = gate.getLegalSnapshot();
+      openWebView();
+    });
+  }, [gate, openWebView]);
+
   if (phase === 'webview') {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -286,16 +276,12 @@ export default function LoginScreen() {
 
         <View style={styles.formBlock}>
           <Pressable
-            onPress={() => {
-              if (!agreed) {
-                setDialogVisible(true);
-                return;
-              }
-              openWebView();
-            }}
+            onPress={handleLoginPress}
+            disabled={gate.status !== 'ready'}
             style={({ pressed }) => [
               styles.loginButton,
               pressed && styles.loginButtonPressed,
+              gate.status !== 'ready' && styles.loginButtonDisabled,
             ]}>
             <Text style={styles.loginButtonText}>使用校园账号登录</Text>
             <View style={styles.loginButtonIcon}>
@@ -303,22 +289,37 @@ export default function LoginScreen() {
             </View>
           </Pressable>
 
-          <View style={styles.agreeRow}>
-            <Pressable
-              onPress={() => setAgreed((v) => !v)}
-              hitSlop={8}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: agreed }}
-              style={[styles.checkbox, agreed && styles.checkboxChecked]}>
-              {agreed ? <Text style={styles.checkboxMark}>✓</Text> : null}
-            </Pressable>
-            <Text style={styles.agreeText}>
-              {legal.length === 0 ? (
-                '我已阅读并同意 OA-Reader 相关协议'
-              ) : (
-                <>
-                  我已阅读并同意 OA-Reader{' '}
-                  {legal.map((item, index) => (
+          <View style={styles.agreeSection}>
+            {gate.status === 'loading' ? (
+              <View style={styles.legalStatusRow}>
+                <ActivityIndicator size="small" color={colors.gold500} />
+                <Text style={styles.legalStatusText}>协议加载中...</Text>
+              </View>
+            ) : gate.status === 'error' ? (
+              <View style={styles.legalStatusRow}>
+                <Text style={styles.legalErrorText}>协议加载失败，请重试</Text>
+                <Pressable
+                  onPress={gate.retry}
+                  style={({ pressed }) => [
+                    styles.retryButton,
+                    pressed && styles.retryButtonPressed,
+                  ]}>
+                  <Text style={styles.retryButtonText}>重试</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.agreeRow}>
+                <Pressable
+                  onPress={gate.toggleAgreed}
+                  hitSlop={8}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: gate.agreed }}
+                  style={[styles.checkbox, gate.agreed && styles.checkboxChecked]}>
+                  {gate.agreed ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                </Pressable>
+                <Text style={styles.agreeText}>
+                  我已阅读并同意{' '}
+                  {gate.legal.map((item, index) => (
                     <React.Fragment key={item.kind}>
                       {index > 0 ? '、' : ''}
                       <Text
@@ -329,27 +330,22 @@ export default function LoginScreen() {
                       </Text>
                     </React.Fragment>
                   ))}
-                </>
-              )}
-            </Text>
+                </Text>
+              </View>
+            )}
+            {gate.status === 'ready' ? (
+              <LegalAgreeTip
+                trigger={gate.tipTrigger}
+                hidden={gate.agreed}
+                style={styles.agreeTip}
+              />
+            ) : null}
           </View>
 
           {!!error && <Text style={styles.errorText}>{error}</Text>}
         </View>
       </ScrollView>
 
-      <ConsentDialog
-        mode="login"
-        visible={dialogVisible}
-        legal={legal}
-        onAgree={() => {
-          setAgreed(true);
-          setDialogVisible(false);
-          openWebView();
-        }}
-        onCancel={() => setDialogVisible(false)}
-        onOpenDocument={setSheetKind}
-      />
       <LegalDocumentSheet
         visible={!!sheetKind}
         kind={sheetKind}
@@ -435,6 +431,9 @@ const styles = StyleSheet.create({
   loginButtonPressed: {
     transform: [{ scale: 0.98 }],
   },
+  loginButtonDisabled: {
+    opacity: 0.5,
+  },
   loginButtonText: {
     color: colors.gold50,
     fontSize: 18,
@@ -448,10 +447,52 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  agreeSection: {
+    position: 'relative',
+    overflow: 'visible',
+    zIndex: 20,
+  },
   agreeRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
+  },
+  agreeTip: {
+    top: '100%',
+    bottom: undefined,
+    left: 0,
+    marginTop: 8,
+    marginBottom: 0,
+  },
+  legalStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 20,
+  },
+  legalStatusText: {
+    color: colors.stone500,
+    fontSize: 13,
+  },
+  legalErrorText: {
+    flexShrink: 1,
+    color: colors.imperial600,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  retryButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: colors.stone900,
+  },
+  retryButtonPressed: {
+    opacity: 0.88,
+  },
+  retryButtonText: {
+    color: colors.gold50,
+    fontSize: 12,
+    fontWeight: '700',
   },
   checkbox: {
     width: 20,

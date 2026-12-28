@@ -6,25 +6,15 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { usePalette } from '@/hooks/use-palette';
 import type { LegalSummary } from '@/services/legal';
 
-export type ConsentDialogProps =
-  | {
-      visible: boolean;
-      mode: 'login';
-      legal: readonly LegalSummary[];
-      onAgree: () => void;
-      onCancel: () => void;
-      onOpenDocument: (kind: string) => void;
-    }
-  | {
-      visible: boolean;
-      mode: 'update';
-      legal: readonly LegalSummary[];
-      busy?: boolean;
-      error?: string;
-      onAgree: () => void;
-      onLogout: () => void;
-      onOpenDocument: (kind: string) => void;
-    };
+export type ConsentDialogProps = {
+  visible: boolean;
+  legal: readonly LegalSummary[];
+  busy?: boolean;
+  error?: string;
+  onAgree: () => void;
+  onLogout: () => void;
+  onOpenDocument: (kind: string) => void;
+};
 
 export function ConsentDialog(props: ConsentDialogProps) {
   const { visible, legal, onOpenDocument } = props;
@@ -32,17 +22,6 @@ export function ConsentDialog(props: ConsentDialogProps) {
   const colorScheme = useColorScheme() ?? 'light';
   const palette = usePalette();
   const styles = useMemo(() => createStyles(palette, colorScheme), [colorScheme, palette]);
-
-  const handleRequestClose = () => {
-    if (props.mode === 'login') {
-      props.onCancel();
-    }
-  };
-  const handleBackdropPress = () => {
-    if (props.mode === 'login') {
-      props.onCancel();
-    }
-  };
 
   const allSameVersion =
     legal.length > 0 && legal.every((item) => item.version === legal[0].version);
@@ -64,20 +43,7 @@ export function ConsentDialog(props: ConsentDialogProps) {
 
   const renderBody = () => {
     if (legal.length === 0) {
-      return (
-        <Text style={styles.bodyText}>
-          {props.mode === 'login'
-            ? '请阅读并同意 OA-Reader 相关协议'
-            : '请阅读并同意 OA-Reader 的相关协议'}
-        </Text>
-      );
-    }
-    if (props.mode === 'login') {
-      return (
-        <Text style={styles.bodyText}>
-          请阅读并同意 OA-Reader {renderNames(false)}
-        </Text>
-      );
+      return null;
     }
     if (allSameVersion) {
       return (
@@ -101,50 +67,35 @@ export function ConsentDialog(props: ConsentDialogProps) {
       transparent
       visible={visible}
       animationType="fade"
-      onRequestClose={handleRequestClose}
+      onRequestClose={() => {}}
     >
       <View style={styles.overlay}>
-        <Pressable style={styles.backdrop} onPress={handleBackdropPress} />
+        <Pressable style={styles.backdrop} onPress={() => {}} />
         <View style={[styles.card, isWeb && styles.cardWeb]}>
-          {props.mode === 'update' ? <Text style={styles.title}>政策更新</Text> : null}
+          <Text style={styles.title}>政策更新</Text>
           <View style={styles.body}>{renderBody()}</View>
-          {props.mode === 'update' && props.error ? (
-            <Text style={styles.errorText}>{props.error}</Text>
-          ) : null}
+          {props.error ? <Text style={styles.errorText}>{props.error}</Text> : null}
           <View style={styles.actions}>
-            {props.mode === 'login' ? (
-              <Pressable
-                onPress={props.onCancel}
-                style={({ pressed }) => [
-                  styles.button,
-                  styles.cancelButton,
-                  pressed && styles.buttonPressed,
-                ]}
-              >
-                <Text style={styles.cancelButtonText}>取消</Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                onPress={props.onLogout}
-                disabled={props.busy}
-                style={({ pressed }) => [
-                  styles.button,
-                  styles.cancelButton,
-                  pressed && styles.buttonPressed,
-                  props.busy && styles.buttonDisabled,
-                ]}
-              >
-                <Text style={styles.cancelButtonText}>取消并退出登录</Text>
-              </Pressable>
-            )}
+            <Pressable
+              onPress={props.onLogout}
+              disabled={props.busy}
+              style={({ pressed }) => [
+                styles.button,
+                styles.cancelButton,
+                pressed && styles.buttonPressed,
+                props.busy && styles.buttonDisabled,
+              ]}
+            >
+              <Text style={styles.cancelButtonText}>取消并退出登录</Text>
+            </Pressable>
             <Pressable
               onPress={props.onAgree}
-              disabled={props.mode === 'update' && props.busy}
+              disabled={props.busy}
               style={({ pressed }) => [
                 styles.button,
                 styles.agreeButton,
                 pressed && styles.buttonPressed,
-                props.mode === 'update' && props.busy && styles.buttonDisabled,
+                props.busy && styles.buttonDisabled,
               ]}
             >
               <Text style={styles.agreeButtonText}>同意</Text>
