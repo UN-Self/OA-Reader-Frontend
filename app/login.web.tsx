@@ -15,7 +15,7 @@ import { CaretRight } from '@/components/icons';
 import { useRouter } from 'expo-router';
 
 import { AmbientBackground } from '@/components/ambient-background';
-import { LegalAgreeTip } from '@/components/legal-agree-tip';
+import { LegalConsentSection } from '@/components/legal-consent-section';
 import { LegalDocumentSheet } from '@/components/legal-document-sheet';
 import { LoginShellCard } from '@/components/web/login-shell-card';
 import type { Palette } from '@/constants/palette';
@@ -320,60 +320,15 @@ export default function LoginScreenWeb() {
                   </Pressable>
                 )}
 
-                <View style={styles.agreeSection}>
-                  {gate.status === 'loading' ? (
-                    <View style={styles.legalStatusRow}>
-                      <ActivityIndicator
-                        size="small"
-                        color={isDark ? palette.white : palette.gold400}
-                      />
-                      <Text style={styles.legalStatusText}>协议加载中...</Text>
-                    </View>
-                  ) : gate.status === 'error' ? (
-                    <View style={styles.legalStatusRow}>
-                      <Text style={styles.legalErrorText}>协议加载失败，请重试</Text>
-                      <Pressable
-                        onPress={gate.retry}
-                        style={({ pressed }) => [
-                          styles.retryButton,
-                          pressed && styles.retryButtonPressed,
-                        ]}>
-                        <Text style={styles.retryButtonText}>重试</Text>
-                      </Pressable>
-                    </View>
-                  ) : (
-                    <View style={styles.agreeRow}>
-                      <Pressable
-                        onPress={gate.toggleAgreed}
-                        style={[styles.checkbox, gate.agreed && styles.checkboxChecked]}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: gate.agreed }}>
-                        {gate.agreed ? <Text style={styles.checkboxMark}>✓</Text> : null}
-                      </Pressable>
-                      <Text style={styles.agreeText}>
-                        我已阅读并同意{' '}
-                        {gate.legal.map((item, index) => (
-                          <React.Fragment key={item.kind}>
-                            {index > 0 ? '、' : null}
-                            <Text
-                              style={styles.agreeLink}
-                              onPress={() => setSheetKind(item.kind)}
-                              suppressHighlighting>
-                              {`《${item.title}》`}
-                            </Text>
-                          </React.Fragment>
-                        ))}
-                      </Text>
-                    </View>
-                  )}
-                  {gate.status === 'ready' ? (
-                    <LegalAgreeTip
-                      trigger={gate.tipTrigger}
-                      hidden={gate.agreed}
-                      style={styles.agreeTip}
-                    />
-                  ) : null}
-                </View>
+                <LegalConsentSection
+                  status={gate.status}
+                  legal={gate.legal}
+                  agreed={gate.agreed}
+                  tipTrigger={gate.tipTrigger}
+                  onToggleAgreed={gate.toggleAgreed}
+                  onRetry={gate.retry}
+                  onOpenDocument={setSheetKind}
+                />
 
                 {!!error && <Text style={styles.errorText}>{error}</Text>}
               </View>
@@ -513,84 +468,6 @@ function createStyles(colors: Palette, colorScheme: 'light' | 'dark', isCompact:
       fontSize: 12,
       fontWeight: '600',
       textAlign: 'center',
-    },
-    agreeSection: {
-      position: 'relative',
-      overflow: 'visible',
-      zIndex: 20,
-      marginTop: 2,
-    },
-    agreeTip: {
-      top: '100%',
-      bottom: undefined,
-      left: 0,
-      marginTop: 8,
-      marginBottom: 0,
-    },
-    agreeRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    legalStatusRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      gap: 8,
-      minHeight: 18,
-    },
-    legalStatusText: {
-      fontSize: 12,
-      color: isDark ? colors.stone400 : colors.stone500,
-    },
-    legalErrorText: {
-      flexShrink: 1,
-      fontSize: 12,
-      fontWeight: '600',
-      color: colors.imperial600,
-    },
-    retryButton: {
-      paddingHorizontal: 12,
-      paddingVertical: 4,
-      borderRadius: 999,
-      backgroundColor: isDark ? colors.gold500 : colors.stone900,
-    },
-    retryButtonPressed: {
-      opacity: 0.88,
-    },
-    retryButtonText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: isDark ? colors.white : colors.gold50,
-    },
-    checkbox: {
-      width: 18,
-      height: 18,
-      borderRadius: 4,
-      borderWidth: 1.5,
-      borderColor: isDark ? colors.stone600 : colors.stone400,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    checkboxChecked: {
-      backgroundColor: colors.gold500,
-      borderColor: colors.gold500,
-    },
-    checkboxMark: {
-      color: colors.white,
-      fontSize: 12,
-      fontWeight: '700',
-      lineHeight: 14,
-    },
-    agreeText: {
-      flex: 1,
-      fontSize: 12,
-      lineHeight: 18,
-      color: isDark ? colors.stone400 : colors.stone500,
-    },
-    agreeLink: {
-      textDecorationLine: 'underline',
-      fontWeight: '600',
     },
   });
 }

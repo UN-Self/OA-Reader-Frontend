@@ -90,18 +90,3 @@ export function isConsentSatisfied(stored: ConsentMap, legal: readonly LegalSumm
   return legal.every((item) => stored[item.kind] === item.version);
 }
 
-export function formatTitles(legal: readonly LegalSummary[]): string {
-  return legal.map((item) => `《${item.title}》`).join('、');
-}
-
-export function formatUpdateTitleList(legal: readonly LegalSummary[]): string {
-  if (legal.length === 0) {
-    return '';
-  }
-  const firstVersion = legal[0].version;
-  const allSameVersion = legal.every((item) => item.version === firstVersion);
-  if (allSameVersion) {
-    return formatTitles(legal);
-  }
-  return legal.map((item) => `《${item.title}》（版本 ${item.version}）`).join('、');
-}

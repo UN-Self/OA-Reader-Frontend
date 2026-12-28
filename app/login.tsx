@@ -13,7 +13,7 @@ import { useRouter } from 'expo-router';
 
 import { AmbientBackground } from '@/components/ambient-background';
 import { CasWebView, type CasWebViewHandle } from '@/components/cas-webview';
-import { LegalAgreeTip } from '@/components/legal-agree-tip';
+import { LegalConsentSection } from '@/components/legal-consent-section';
 import { LegalDocumentSheet } from '@/components/legal-document-sheet';
 import { colors } from '@/constants/palette';
 import { shadows } from '@/constants/shadows';
@@ -289,58 +289,15 @@ export default function LoginScreen() {
             </View>
           </Pressable>
 
-          <View style={styles.agreeSection}>
-            {gate.status === 'loading' ? (
-              <View style={styles.legalStatusRow}>
-                <ActivityIndicator size="small" color={colors.gold500} />
-                <Text style={styles.legalStatusText}>协议加载中...</Text>
-              </View>
-            ) : gate.status === 'error' ? (
-              <View style={styles.legalStatusRow}>
-                <Text style={styles.legalErrorText}>协议加载失败，请重试</Text>
-                <Pressable
-                  onPress={gate.retry}
-                  style={({ pressed }) => [
-                    styles.retryButton,
-                    pressed && styles.retryButtonPressed,
-                  ]}>
-                  <Text style={styles.retryButtonText}>重试</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <View style={styles.agreeRow}>
-                <Pressable
-                  onPress={gate.toggleAgreed}
-                  hitSlop={8}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: gate.agreed }}
-                  style={[styles.checkbox, gate.agreed && styles.checkboxChecked]}>
-                  {gate.agreed ? <Text style={styles.checkboxMark}>✓</Text> : null}
-                </Pressable>
-                <Text style={styles.agreeText}>
-                  我已阅读并同意{' '}
-                  {gate.legal.map((item, index) => (
-                    <React.Fragment key={item.kind}>
-                      {index > 0 ? '、' : ''}
-                      <Text
-                        style={styles.agreeLink}
-                        onPress={() => setSheetKind(item.kind)}
-                        suppressHighlighting>
-                        {`《${item.title}》`}
-                      </Text>
-                    </React.Fragment>
-                  ))}
-                </Text>
-              </View>
-            )}
-            {gate.status === 'ready' ? (
-              <LegalAgreeTip
-                trigger={gate.tipTrigger}
-                hidden={gate.agreed}
-                style={styles.agreeTip}
-              />
-            ) : null}
-          </View>
+          <LegalConsentSection
+            status={gate.status}
+            legal={gate.legal}
+            agreed={gate.agreed}
+            tipTrigger={gate.tipTrigger}
+            onToggleAgreed={gate.toggleAgreed}
+            onRetry={gate.retry}
+            onOpenDocument={setSheetKind}
+          />
 
           {!!error && <Text style={styles.errorText}>{error}</Text>}
         </View>
@@ -446,83 +403,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  agreeSection: {
-    position: 'relative',
-    overflow: 'visible',
-    zIndex: 20,
-  },
-  agreeRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  agreeTip: {
-    top: '100%',
-    bottom: undefined,
-    left: 0,
-    marginTop: 8,
-    marginBottom: 0,
-  },
-  legalStatusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 20,
-  },
-  legalStatusText: {
-    color: colors.stone500,
-    fontSize: 13,
-  },
-  legalErrorText: {
-    flexShrink: 1,
-    color: colors.imperial600,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  retryButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: colors.stone900,
-  },
-  retryButtonPressed: {
-    opacity: 0.88,
-  },
-  retryButtonText: {
-    color: colors.gold50,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  checkbox: {
-    width: 20,
-    height: 20,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: colors.stone400,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 1,
-  },
-  checkboxChecked: {
-    backgroundColor: colors.imperial600,
-    borderColor: colors.imperial600,
-  },
-  checkboxMark: {
-    color: colors.gold50,
-    fontSize: 13,
-    fontWeight: '800',
-    lineHeight: 16,
-  },
-  agreeText: {
-    flex: 1,
-    color: colors.stone500,
-    fontSize: 13,
-    lineHeight: 20,
-  },
-  agreeLink: {
-    textDecorationLine: 'underline',
-    fontWeight: '600',
   },
   errorText: {
     color: colors.imperial600,
