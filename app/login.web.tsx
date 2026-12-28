@@ -20,16 +20,13 @@ import { LegalDocumentSheet } from '@/components/legal-document-sheet';
 import { LoginShellCard } from '@/components/web/login-shell-card';
 import type { Palette } from '@/constants/palette';
 import { shadows } from '@/constants/shadows';
-import { resetFavorites } from '@/hooks/use-favorites';
-import { setAuthToken } from '@/hooks/use-auth-token';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useLegalGate } from '@/hooks/use-legal-gate';
 import { usePalette } from '@/hooks/use-palette';
 import { exchangeCasTicket } from '@/services/auth';
 import { buildCasLoginUrl, CasError, type CasErrorCode } from '@/services/cas';
 import { fetchLegalList, type LegalSummary } from '@/services/legal';
-import { finishReauthSuccess } from '@/services/reauth';
-import { setUserProfileRaw } from '@/storage/auth-storage';
+import { persistLoginSession } from '@/services/login-session';
 import { normalizeLegalList } from '@/utils/legal-consent';
 
 /** 学校 CAS 登录地址。全部来自代码里写死的常量，不含任何用户输入（见 services/cas.ts）。 */
@@ -245,10 +242,7 @@ export default function LoginScreenWeb() {
         await gateRef.current.reportLoginConsents(accessToken, targetLegal);
         clearLegalSnapshot();
 
-        await setUserProfileRaw(JSON.stringify(user || {}));
-        resetFavorites();
-        await setAuthToken(accessToken);
-        finishReauthSuccess();
+        await persistLoginSession(accessToken, user);
         router.replace('/(tabs)');
       } catch (err) {
         console.error('[Login Web] CAS ticket 换 JWT 失败:', err);

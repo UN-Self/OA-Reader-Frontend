@@ -17,15 +17,12 @@ import { LegalConsentSection } from '@/components/legal-consent-section';
 import { LegalDocumentSheet } from '@/components/legal-document-sheet';
 import { colors } from '@/constants/palette';
 import { shadows } from '@/constants/shadows';
-import { resetFavorites } from '@/hooks/use-favorites';
-import { setAuthToken } from '@/hooks/use-auth-token';
 import { useLegalGate } from '@/hooks/use-legal-gate';
 import { CasError, exchangeCasTicket, type CasLoginResult } from '@/services/auth';
 import type { LegalSummary } from '@/services/legal';
 import { createTicketCollector, type TicketMap } from '@/services/login-ticket-collector';
 import { syncUserProfile } from '@/services/profile';
-import { finishReauthSuccess } from '@/services/reauth';
-import { setUserProfileRaw } from '@/storage/auth-storage';
+import { persistLoginSession } from '@/services/login-session';
 import type { CasService } from '@/types/cas';
 
 type Phase = 'entry' | 'webview';
@@ -110,10 +107,7 @@ export default function LoginScreen() {
       }
 
       try {
-        await setUserProfileRaw(JSON.stringify(auth.user || {}));
-        resetFavorites();
-        await setAuthToken(auth.access_token);
-        finishReauthSuccess();
+        await persistLoginSession(auth.access_token, auth.user);
         router.replace('/(tabs)');
       } catch (err) {
         console.error('[Login] 保存登录状态失败:', err);
