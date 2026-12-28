@@ -2,11 +2,6 @@ import { buildAuthHeaders, getApiBaseUrl } from '@/services/api';
 import { getAccessToken, setUserProfileRaw } from '@/storage/auth-storage';
 import type { UserProfile } from '@/types/profile';
 
-export type ProfileUpdatePayload = Pick<
-  UserProfile,
-  'display_name' | 'profile_updated_at'
->;
-
 export type ProfileSyncTickets = {
   portalTicket: string;
   eduTicket?: string | null;
@@ -31,18 +26,14 @@ export type ProfileSyncResult = {
 
 export const PROFILE_API = {
   getProfile: '/user/profile',
-  updateProfile: '/user/profile',
   syncProfile: '/user/profile/sync',
 } as const;
 
 const PROFILE_SYNC_TIMEOUT_MS = 15_000;
 
-async function buildAuthorizedHeaders(includeJsonContentType = false) {
+async function buildAuthorizedHeaders() {
   const token = await getAccessToken();
-  return {
-    ...(includeJsonContentType ? { 'Content-Type': 'application/json' } : {}),
-    ...buildAuthHeaders(token),
-  };
+  return buildAuthHeaders(token);
 }
 
 async function parseErrorMessage(response: Response) {
@@ -70,28 +61,8 @@ export async function fetchProfile() {
   return (await response.json()) as UserProfile;
 }
 
-async function patchProfile(payload: ProfileUpdatePayload) {
-  const response = await fetch(`${getApiBaseUrl()}${PROFILE_API.updateProfile}`, {
-    method: 'PATCH',
-    headers: await buildAuthorizedHeaders(true),
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseErrorMessage(response));
-  }
-
-  return (await response.json()) as UserProfile;
-}
-
 export async function refreshProfileCache() {
   const profile = await fetchProfile();
-  await setUserProfileRaw(JSON.stringify(profile));
-  return profile;
-}
-
-export async function updateProfile(payload: ProfileUpdatePayload) {
-  const profile = await patchProfile(payload);
   await setUserProfileRaw(JSON.stringify(profile));
   return profile;
 }

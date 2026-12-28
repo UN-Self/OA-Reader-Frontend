@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { fetchFeed, reactToFeedItem, type FeedItem, type FeedReaction } from '@/services/feed';
 
-export type SwipeDirection = 'left' | 'right' | 'up';
-type FeedEntry = { item: FeedItem; decision: SwipeDirection | null };
+export type SwipeDirection = 'left' | 'right' | 'up' | 'down';
+export type SwipeDecision = 'left' | 'right' | 'up';
+type FeedEntry = { item: FeedItem; decision: SwipeDecision | null };
 type LoadMode = 'initial' | 'refresh' | 'more';
 type FeedState = {
   entries: FeedEntry[];
@@ -13,7 +14,7 @@ type FeedState = {
   error: string | null;
 };
 
-const REACTIONS: Record<SwipeDirection, FeedReaction> = {
+const REACTIONS: Record<SwipeDecision, FeedReaction> = {
   left: { action: 'dislike', polarity: 'negative' },
   right: { action: 'like', polarity: 'positive' },
   up: { action: 'open', polarity: 'positive' },
@@ -89,8 +90,8 @@ export function useFeed(token: string) {
     void loadPage('refresh');
   }, [loadPage]);
 
-  const swipe = useCallback(async (item: FeedItem, direction: SwipeDirection) => {
-    if (reactionRequest.current || items[0]?.id !== item.id) return;
+  const swipe = useCallback(async (item: FeedItem, direction: SwipeDecision) => {
+    if (reactionRequest.current || !items.some((entry) => entry.id === item.id)) return;
     // 反馈会改变后端候选集合，取消旧分页，成功后从头续扫并按 ID 去重。
     pageRequest.current?.abort();
     pageRequest.current = null;
