@@ -11,12 +11,7 @@ import { Asset } from 'expo-asset';
 
 import { useAuthTokenState } from '@/hooks/use-auth-token';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useConsentUpdateGate } from '@/hooks/use-consent-update-gate';
-import { resetFavorites } from '@/hooks/use-favorites';
-import { ConsentDialog } from '@/components/consent-dialog';
-import { LegalDocumentSheet } from '@/components/legal-document-sheet';
-import { markLoggedOut } from '@/services/reauth';
-import { clearAuthStorage } from '@/storage/auth-storage';
+import { ConsentUpdateOverlay } from '@/components/consent-update-overlay';
 
 export default function RootLayout() {
   // 设置SEO元数据（组件级别）
@@ -110,8 +105,6 @@ export default function RootLayout() {
   const router = useRouter();
   const segments = useSegments();
   const { token, isLoading, setAuthToken } = useAuthTokenState();
-  const { legalToConfirm, busy, error, agree, dismiss } = useConsentUpdateGate(token);
-  const [sheetKind, setSheetKind] = useState<string | null>(null);
 
   const [isMounted, setIsMounted] = useState(false);
 
@@ -137,16 +130,6 @@ export default function RootLayout() {
     setMeta('theme-color', colorScheme === 'dark' ? '#151718' : '#ffffff');
     setMeta('apple-mobile-web-app-status-bar-style', colorScheme === 'dark' ? 'black' : 'default');
   }, [colorScheme, isMounted]);
-
-  const handleLogout = async () => {
-    await markLoggedOut();
-    await clearAuthStorage();
-    resetFavorites();
-    dismiss();
-    setSheetKind(null);
-    await setAuthToken(null);
-    router.replace('/login');
-  };
 
   useEffect(() => {
     if (!isMounted || isLoading) return;
@@ -192,20 +175,7 @@ export default function RootLayout() {
           </Stack>
         </View>
       </View>
-      <ConsentDialog
-        visible={!!legalToConfirm}
-        legal={legalToConfirm ?? []}
-        busy={busy}
-        error={error}
-        onAgree={() => void agree()}
-        onLogout={() => void handleLogout()}
-        onOpenDocument={setSheetKind}
-      />
-      <LegalDocumentSheet
-        visible={!!sheetKind}
-        kind={sheetKind}
-        onClose={() => setSheetKind(null)}
-      />
+      <ConsentUpdateOverlay token={token} setAuthToken={setAuthToken} />
       <StatusBar style="auto" />
     </ThemeProvider>
   );
