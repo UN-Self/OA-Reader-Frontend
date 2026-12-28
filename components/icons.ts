@@ -28,6 +28,9 @@ import CaretLeftFill from 'phosphor-react-native/src/fill/CaretLeft';
 import CaretRightRegular from 'phosphor-react-native/src/regular/CaretRight';
 import CaretRightBold from 'phosphor-react-native/src/bold/CaretRight';
 import CaretRightFill from 'phosphor-react-native/src/fill/CaretRight';
+import CheckRegular from 'phosphor-react-native/src/regular/Check';
+import CheckBold from 'phosphor-react-native/src/bold/Check';
+import CheckFill from 'phosphor-react-native/src/fill/Check';
 import CodeRegular from 'phosphor-react-native/src/regular/Code';
 import CodeBold from 'phosphor-react-native/src/bold/Code';
 import CodeFill from 'phosphor-react-native/src/fill/Code';
@@ -125,6 +128,7 @@ export const BellRinging = createIcon({ regular: BellRingingRegular, bold: BellR
 export const Buildings = createIcon({ regular: BuildingsRegular, bold: BuildingsBold, fill: BuildingsFill });
 export const CaretLeft = createIcon({ regular: CaretLeftRegular, bold: CaretLeftBold, fill: CaretLeftFill });
 export const CaretRight = createIcon({ regular: CaretRightRegular, bold: CaretRightBold, fill: CaretRightFill });
+export const Check = createIcon({ regular: CheckRegular, bold: CheckBold, fill: CheckFill });
 export const Code = createIcon({ regular: CodeRegular, bold: CodeBold, fill: CodeFill });
 export const Crown = createIcon({ regular: CrownRegular, bold: CrownBold, fill: CrownFill });
 export const File = createIcon({ regular: FileRegular, bold: FileBold, fill: FileFill });

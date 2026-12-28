@@ -11,6 +11,7 @@ import { BottomDock } from '@/components/bottom-dock';
 import { FeedCard } from '@/components/feed-card';
 import { FeedList } from '@/components/feed-list';
 import { FeedSwipeBackdrop } from '@/components/feed-swipe-backdrop';
+import { FeedSwipeBadges } from '@/components/feed-swipe-badges';
 import { SwipeDeck } from '@/components/SwipeDeck';
 import { TopBar } from '@/components/top-bar';
 import { getTabContentBottomPadding } from '@/constants/layout-metrics';
@@ -152,6 +153,8 @@ function FeedHome({ token }: { token: string }) {
           </Text>
         )}
       </View>
+
+      <FeedSwipeBadges dragX={feedbackX} dragY={feedbackY} />
 
       <BottomDock
         activeTab="oa"
