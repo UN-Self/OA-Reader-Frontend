@@ -77,24 +77,20 @@ export async function saveStoredConsents(map: ConsentMap): Promise<void> {
 
 export async function reportConsents(
   token: string,
-  knownLegal?: readonly LegalSummary[]
+  legal: readonly LegalSummary[]
 ): Promise<LegalSummary[]> {
-  let legal = normalizeLegalList(knownLegal);
-  if (legal.length === 0) {
-    const fetched = await fetchLegalList();
-    legal = normalizeLegalList(fetched);
-  }
-  if (legal.length === 0) {
+  const normalized = normalizeLegalList(legal);
+  if (normalized.length === 0) {
     throw new Error('暂无可上报的协议版本');
   }
 
-  const items = buildConsentItems(legal);
+  const items = buildConsentItems(normalized);
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       await submitUserConsents(token, items);
-      await saveStoredConsents(buildConsentMap(legal));
-      return legal;
+      await saveStoredConsents(buildConsentMap(normalized));
+      return normalized;
     } catch (error) {
       lastError = error;
     }

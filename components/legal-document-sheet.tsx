@@ -1,8 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import Markdown from 'react-native-markdown-display';
 
-import { SlideUpSheet } from '@/components/slide-up-sheet';
+import { X } from '@/components/icons';
 import type { Palette } from '@/constants/palette';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { usePalette } from '@/hooks/use-palette';
@@ -15,6 +24,7 @@ type LegalDocumentSheetProps = {
 };
 
 export function LegalDocumentSheet({ visible, kind, onClose }: LegalDocumentSheetProps) {
+  const isWeb = Platform.OS === 'web';
   const colorScheme = useColorScheme() ?? 'light';
   const palette = usePalette();
   const styles = useMemo(() => createStyles(palette, colorScheme), [colorScheme, palette]);
@@ -58,33 +68,55 @@ export function LegalDocumentSheet({ visible, kind, onClose }: LegalDocumentShee
   }, [visible, kind, reloadKey]);
 
   return (
-    <SlideUpSheet visible={visible} onClose={onClose}>
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={palette.gold400} />
-        </View>
-      ) : error ? (
-        <View style={styles.center}>
-          <Text style={styles.errorText}>协议加载失败，请稍后重试。</Text>
+    <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
+      <View style={[styles.overlay, isWeb && styles.overlayWeb]}>
+        <Pressable style={styles.backdrop} onPress={onClose} />
+        <View style={[styles.sheet, isWeb && styles.sheetWeb]}>
+          <View style={styles.handle} />
           <Pressable
-            onPress={() => setReloadKey((key) => key + 1)}
-            style={({ pressed }) => [styles.retryButton, pressed && styles.buttonPressed]}
+            style={styles.closeButton}
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="关闭"
           >
-            <Text style={styles.retryButtonText}>重试</Text>
+            <X size={16} color={palette.stone500} weight="bold" />
           </Pressable>
+          <ScrollView
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}
+          >
+            {loading ? (
+              <View style={styles.center}>
+                <ActivityIndicator size="large" color={palette.gold400} />
+              </View>
+            ) : error ? (
+              <View style={styles.center}>
+                <Text style={styles.errorText}>协议加载失败，请稍后重试。</Text>
+                <Pressable
+                  onPress={() => setReloadKey((key) => key + 1)}
+                  style={({ pressed }) => [
+                    styles.retryButton,
+                    pressed && styles.buttonPressed,
+                  ]}
+                >
+                  <Text style={styles.retryButtonText}>重试</Text>
+                </Pressable>
+              </View>
+            ) : doc ? (
+              <View>
+                <Text style={styles.title}>{doc.title}</Text>
+                <Text style={styles.version}>版本：{doc.version}</Text>
+                <Markdown style={mdStyles as any}>{doc.body_md}</Markdown>
+              </View>
+            ) : (
+              <View style={styles.center}>
+                <Text style={styles.errorText}>暂无可显示的协议内容。</Text>
+              </View>
+            )}
+          </ScrollView>
         </View>
-      ) : doc ? (
-        <View>
-          <Text style={styles.title}>{doc.title}</Text>
-          <Text style={styles.version}>版本：{doc.version}</Text>
-          <Markdown style={mdStyles as any}>{doc.body_md}</Markdown>
-        </View>
-      ) : (
-        <View style={styles.center}>
-          <Text style={styles.errorText}>暂无可显示的协议内容。</Text>
-        </View>
-      )}
-    </SlideUpSheet>
+      </View>
+    </Modal>
   );
 }
 
@@ -193,6 +225,55 @@ function markdownStyles(colors: Palette, colorScheme: 'light' | 'dark') {
 function createStyles(colors: Palette, colorScheme: 'light' | 'dark') {
   const isDark = colorScheme === 'dark';
   return StyleSheet.create({
+    overlay: {
+      flex: 1,
+      justifyContent: 'flex-end',
+    },
+    overlayWeb: {
+      alignItems: 'center',
+    },
+    backdrop: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: isDark ? 'rgba(0, 0, 0, 0.65)' : 'rgba(28, 25, 23, 0.4)',
+    },
+    sheet: {
+      height: '90%',
+      backgroundColor: colors.surface,
+      borderTopLeftRadius: 40,
+      borderTopRightRadius: 40,
+      overflow: 'hidden',
+    },
+    sheetWeb: {
+      width: '100%',
+      maxWidth: 960,
+    },
+    handle: {
+      position: 'absolute',
+      top: 12,
+      alignSelf: 'center',
+      width: 44,
+      height: 5,
+      borderRadius: 99,
+      backgroundColor: isDark ? colors.stone300 : colors.stone200,
+      zIndex: 2,
+    },
+    closeButton: {
+      position: 'absolute',
+      top: 18,
+      right: 18,
+      zIndex: 2,
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      backgroundColor: colors.stone100,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    content: {
+      paddingTop: 48,
+      paddingHorizontal: 26,
+      paddingBottom: 40,
+    },
     center: {
       paddingVertical: 60,
       alignItems: 'center',

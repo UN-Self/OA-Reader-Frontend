@@ -83,7 +83,6 @@ export default function RootLayout() {
         />
       </Stack>
       <ConsentDialog
-        mode="update"
         visible={!!legalToConfirm}
         legal={legalToConfirm ?? []}
         busy={busy}

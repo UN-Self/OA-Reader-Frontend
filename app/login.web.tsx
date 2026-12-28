@@ -15,7 +15,7 @@ import { CaretRight } from '@/components/icons';
 import { useRouter } from 'expo-router';
 
 import { AmbientBackground } from '@/components/ambient-background';
-import { ConsentDialog } from '@/components/consent-dialog';
+import { LegalAgreeTip } from '@/components/legal-agree-tip';
 import { LegalDocumentSheet } from '@/components/legal-document-sheet';
 import { LoginShellCard } from '@/components/web/login-shell-card';
 import type { Palette } from '@/constants/palette';
@@ -23,12 +23,14 @@ import { shadows } from '@/constants/shadows';
 import { resetFavorites } from '@/hooks/use-favorites';
 import { setAuthToken } from '@/hooks/use-auth-token';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useLegalGate } from '@/hooks/use-legal-gate';
 import { usePalette } from '@/hooks/use-palette';
 import { exchangeCasTicket } from '@/services/auth';
 import { buildCasLoginUrl, CasError, type CasErrorCode } from '@/services/cas';
-import { fetchLegalList, reportConsents, type LegalSummary } from '@/services/legal';
+import { fetchLegalList, type LegalSummary } from '@/services/legal';
 import { finishReauthSuccess } from '@/services/reauth';
 import { setUserProfileRaw } from '@/storage/auth-storage';
+import { normalizeLegalList } from '@/utils/legal-consent';
 
 /** 学校 CAS 登录地址。全部来自代码里写死的常量，不含任何用户输入（见 services/cas.ts）。 */
 const CAS_LOGIN_URL = buildCasLoginUrl('app');
@@ -50,6 +52,7 @@ function takeTicketFromHash(): string | null {
 
 const PENDING_CAS_AUTH_KEY = 'pending_cas_auth';
 const PENDING_CAS_AUTH_TTL_MS = 5 * 60 * 1000;
+const PENDING_LEGAL_SNAPSHOT_KEY = 'pending_legal_snapshot';
 
 type PendingCasAuth = {
   accessToken: string;
@@ -101,6 +104,46 @@ function takePendingCasAuth(): PendingCasAuth | null {
   }
 }
 
+function saveLegalSnapshot(snapshot: LegalSummary[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(PENDING_LEGAL_SNAPSHOT_KEY, JSON.stringify(snapshot));
+  } catch {
+    // sessionStorage 不可用时忽略
+  }
+}
+
+function readLegalSnapshot(): LegalSummary[] | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_LEGAL_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    const list = normalizeLegalList(parsed);
+    return list.length > 0 ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearLegalSnapshot(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(PENDING_LEGAL_SNAPSHOT_KEY);
+  } catch {
+    // sessionStorage 不可用时忽略
+  }
+}
+
+function isSameLegalVersions(
+  a: readonly LegalSummary[],
+  b: readonly LegalSummary[]
+): boolean {
+  if (a.length !== b.length) return false;
+  const versionsByKind = new Map(b.map((item) => [item.kind, item.version]));
+  return a.every((item) => versionsByKind.get(item.kind) === item.version);
+}
+
 function describeAuthError(err: unknown): string {
   if (err instanceof CasError) {
     switch (err.code) {
@@ -130,29 +173,12 @@ export default function LoginScreenWeb() {
 
   const [error, setError] = useState('');
   const [isExchanging, setIsExchanging] = useState(false);
-  const [legal, setLegal] = useState<LegalSummary[]>([]);
-  const [agreed, setAgreed] = useState(false);
-  const [dialogVisible, setDialogVisible] = useState(false);
   const [sheetKind, setSheetKind] = useState<string | null>(null);
+  const gate = useLegalGate();
+  const gateRef = useRef(gate);
+  gateRef.current = gate;
   // 严格模式下 effect 会跑两次，保证一张 ticket 只换一次
   const exchangingRef = useRef(false);
-  const legalRef = useRef<LegalSummary[]>([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchLegalList()
-      .then((list) => {
-        if (cancelled) return;
-        legalRef.current = list;
-        setLegal(list);
-      })
-      .catch(() => {
-        // 静默忽略：上报时 reportConsents 会再拉一次
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // CAS 回调落地：后端把 ticket 放在 fragment 里 302 回来，这里换成 JWT。
   // 内联脚本已在 HTML 到达时发起换票并暂存结果，这里等待同一个 Promise；
@@ -195,9 +221,30 @@ export default function LoginScreenWeb() {
           accessToken = pending!.accessToken;
           user = pending!.user;
         }
-        const reported = await reportConsents(accessToken, legalRef.current);
-        legalRef.current = reported;
-        setLegal(reported);
+
+        const rawSnapshot = readLegalSnapshot();
+        const latestLegal = await fetchLegalList();
+        const restoredSnapshot =
+          rawSnapshot !== null ? gateRef.current.restoreLegalSnapshot(rawSnapshot) : null;
+
+        let targetLegal: LegalSummary[];
+        if (restoredSnapshot) {
+          if (!isSameLegalVersions(latestLegal, restoredSnapshot)) {
+            clearLegalSnapshot();
+            gateRef.current.restoreLegalSnapshot(latestLegal);
+            gateRef.current.setAgreed(false);
+            setError('协议已更新，请重新确认');
+            return;
+          }
+          targetLegal = restoredSnapshot;
+        } else {
+          const currentLegal = gateRef.current.getLegalSnapshot();
+          targetLegal = currentLegal.length > 0 ? currentLegal : latestLegal;
+        }
+
+        await gateRef.current.reportLoginConsents(accessToken, targetLegal);
+        clearLegalSnapshot();
+
         await setUserProfileRaw(JSON.stringify(user || {}));
         resetFavorites();
         await setAuthToken(accessToken);
@@ -215,16 +262,12 @@ export default function LoginScreenWeb() {
   }, [router]);
 
   // 整页跳转到学校 CAS。密码在学校页面输入，不经过我们。
-  const goToCas = () => {
-    window.location.assign(CAS_LOGIN_URL);
-  };
-
   const handleLoginPress = () => {
-    if (!agreed) {
-      setDialogVisible(true);
-      return;
-    }
-    goToCas();
+    if (gate.status !== 'ready') return;
+    gate.requestLogin(() => {
+      saveLegalSnapshot(gate.getLegalSnapshot());
+      window.location.assign(CAS_LOGIN_URL);
+    });
   };
 
   return (
@@ -264,9 +307,11 @@ export default function LoginScreenWeb() {
                 ) : (
                   <Pressable
                     onPress={handleLoginPress}
+                    disabled={gate.status !== 'ready'}
                     style={({ pressed }) => [
                       styles.loginButton,
                       pressed && styles.loginButtonPressed,
+                      gate.status !== 'ready' && styles.loginButtonDisabled,
                     ]}>
                     <Text style={styles.loginButtonText}>前往学校认证</Text>
                     <View style={styles.loginButtonIcon}>
@@ -275,21 +320,39 @@ export default function LoginScreenWeb() {
                   </Pressable>
                 )}
 
-                <View style={styles.agreeRow}>
-                  <Pressable
-                    onPress={() => setAgreed((value) => !value)}
-                    style={[styles.checkbox, agreed && styles.checkboxChecked]}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: agreed }}>
-                    {agreed ? <Text style={styles.checkboxMark}>✓</Text> : null}
-                  </Pressable>
-                  <Text style={styles.agreeText}>
-                    {legal.length === 0 ? (
-                      '我已阅读并同意 OA-Reader 相关协议'
-                    ) : (
-                      <>
-                        我已阅读并同意 OA-Reader{' '}
-                        {legal.map((item, index) => (
+                <View style={styles.agreeSection}>
+                  {gate.status === 'loading' ? (
+                    <View style={styles.legalStatusRow}>
+                      <ActivityIndicator
+                        size="small"
+                        color={isDark ? palette.white : palette.gold400}
+                      />
+                      <Text style={styles.legalStatusText}>协议加载中...</Text>
+                    </View>
+                  ) : gate.status === 'error' ? (
+                    <View style={styles.legalStatusRow}>
+                      <Text style={styles.legalErrorText}>协议加载失败，请重试</Text>
+                      <Pressable
+                        onPress={gate.retry}
+                        style={({ pressed }) => [
+                          styles.retryButton,
+                          pressed && styles.retryButtonPressed,
+                        ]}>
+                        <Text style={styles.retryButtonText}>重试</Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <View style={styles.agreeRow}>
+                      <Pressable
+                        onPress={gate.toggleAgreed}
+                        style={[styles.checkbox, gate.agreed && styles.checkboxChecked]}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: gate.agreed }}>
+                        {gate.agreed ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                      </Pressable>
+                      <Text style={styles.agreeText}>
+                        我已阅读并同意{' '}
+                        {gate.legal.map((item, index) => (
                           <React.Fragment key={item.kind}>
                             {index > 0 ? '、' : null}
                             <Text
@@ -300,9 +363,16 @@ export default function LoginScreenWeb() {
                             </Text>
                           </React.Fragment>
                         ))}
-                      </>
-                    )}
-                  </Text>
+                      </Text>
+                    </View>
+                  )}
+                  {gate.status === 'ready' ? (
+                    <LegalAgreeTip
+                      trigger={gate.tipTrigger}
+                      hidden={gate.agreed}
+                      style={styles.agreeTip}
+                    />
+                  ) : null}
                 </View>
 
                 {!!error && <Text style={styles.errorText}>{error}</Text>}
@@ -312,18 +382,6 @@ export default function LoginScreenWeb() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <ConsentDialog
-        visible={dialogVisible}
-        mode="login"
-        legal={legal}
-        onAgree={() => {
-          setAgreed(true);
-          setDialogVisible(false);
-          goToCas();
-        }}
-        onCancel={() => setDialogVisible(false)}
-        onOpenDocument={(kind) => setSheetKind(kind)}
-      />
       <LegalDocumentSheet
         visible={sheetKind !== null}
         kind={sheetKind}
@@ -421,6 +479,9 @@ function createStyles(colors: Palette, colorScheme: 'light' | 'dark', isCompact:
     loginButtonPressed: {
       transform: [{ scale: 0.98 }],
     },
+    loginButtonDisabled: {
+      opacity: 0.5,
+    },
     loginButtonText: {
       color: isDark ? colors.white : colors.gold50,
       fontSize: 18,
@@ -453,11 +514,54 @@ function createStyles(colors: Palette, colorScheme: 'light' | 'dark', isCompact:
       fontWeight: '600',
       textAlign: 'center',
     },
+    agreeSection: {
+      position: 'relative',
+      overflow: 'visible',
+      zIndex: 20,
+      marginTop: 2,
+    },
+    agreeTip: {
+      top: '100%',
+      bottom: undefined,
+      left: 0,
+      marginTop: 8,
+      marginBottom: 0,
+    },
     agreeRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      marginTop: 2,
+    },
+    legalStatusRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 8,
+      minHeight: 18,
+    },
+    legalStatusText: {
+      fontSize: 12,
+      color: isDark ? colors.stone400 : colors.stone500,
+    },
+    legalErrorText: {
+      flexShrink: 1,
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.imperial600,
+    },
+    retryButton: {
+      paddingHorizontal: 12,
+      paddingVertical: 4,
+      borderRadius: 999,
+      backgroundColor: isDark ? colors.gold500 : colors.stone900,
+    },
+    retryButtonPressed: {
+      opacity: 0.88,
+    },
+    retryButtonText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: isDark ? colors.white : colors.gold50,
     },
     checkbox: {
       width: 18,

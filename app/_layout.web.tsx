@@ -193,7 +193,6 @@ export default function RootLayout() {
         </View>
       </View>
       <ConsentDialog
-        mode="update"
         visible={!!legalToConfirm}
         legal={legalToConfirm ?? []}
         busy={busy}
