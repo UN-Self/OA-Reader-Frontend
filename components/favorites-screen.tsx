@@ -15,7 +15,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AmbientBackground } from '@/components/ambient-background';
 import { ArticleCard } from '@/components/article-card';
 import { ArticleDetailSheet } from '@/components/article-detail-sheet';
-import { BottomDock } from '@/components/bottom-dock';
 import { TopBar } from '@/components/top-bar';
 import { getTabContentBottomPadding } from '@/constants/layout-metrics';
 import type { Palette } from '@/constants/palette';
@@ -224,11 +223,6 @@ export function FavoritesScreen({
         )}
       </View>
 
-      <BottomDock
-        activeTab="settings"
-        onOA={() => router.navigate('/(tabs)')}
-        onSettings={() => router.navigate('/(tabs)/settings')}
-      />
 
       <ArticleDetailSheet
         visible={sheetVisible}

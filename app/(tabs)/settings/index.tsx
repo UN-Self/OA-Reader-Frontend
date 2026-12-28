@@ -17,7 +17,6 @@ import { useRouter } from 'expo-router';
 import { BellRinging, CaretRight, Code, HeartStraight, HouseSimple, MoonStars, Package, SunDim } from '@/components/icons';
 
 import { AmbientBackground } from '@/components/ambient-background';
-import { BottomDock } from '@/components/bottom-dock';
 import { TopBar } from '@/components/top-bar';
 import { getTabContentBottomPadding } from '@/constants/layout-metrics';
 import type { Palette } from '@/constants/palette';
@@ -355,11 +354,6 @@ export default function SettingsScreen() {
         </Modal>
       ) : null}
 
-      <BottomDock
-        activeTab="settings"
-        onOA={() => router.navigate('/(tabs)')}
-        onSettings={() => undefined}
-      />
     </SafeAreaView>
   );
 }

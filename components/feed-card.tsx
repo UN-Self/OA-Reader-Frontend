@@ -6,7 +6,7 @@ import { usePalette } from '@/hooks/use-palette';
 import { shadows } from '@/constants/shadows';
 import type { FeedItem } from '@/services/feed';
 
-export function FeedCard({ item }: { item: FeedItem }) {
+export function FeedCard({ item, actions }: { item: FeedItem; actions?: React.ReactNode }) {
   const palette = usePalette();
 
   return (
@@ -22,6 +22,7 @@ export function FeedCard({ item }: { item: FeedItem }) {
       <Text style={[styles.summary, { color: palette.stone700 }]}>{item.summary || '暂无摘要'}</Text>
       <View style={styles.footer}>
         {!!item.reason && <Text numberOfLines={1} style={[styles.reason, { color: palette.gold600 }]}>{item.reason}</Text>}
+        {!!actions && <View style={styles.actions}>{actions}</View>}
       </View>
     </LinearGradient>
   );
@@ -36,6 +37,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 23, lineHeight: 31, fontWeight: '800' },
   divider: { height: 1 },
   summary: { fontSize: 15, lineHeight: 24, flexShrink: 1 },
-  footer: { marginTop: 'auto' },
-  reason: { fontSize: 13, fontWeight: '700' },
+  footer: { marginTop: 'auto', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 12 },
+  reason: { fontSize: 13, fontWeight: '700', flex: 1 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 0 },
 });
