@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import { useSharedValue } from 'react-native-reanimated';
 import { ActivityIndicator, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -9,6 +10,7 @@ import { ArticleDetailSheet } from '@/components/article-detail-sheet';
 import { BottomDock } from '@/components/bottom-dock';
 import { FeedCard } from '@/components/feed-card';
 import { FeedList } from '@/components/feed-list';
+import { FeedSwipeBackdrop } from '@/components/feed-swipe-backdrop';
 import { SwipeDeck } from '@/components/SwipeDeck';
 import { TopBar } from '@/components/top-bar';
 import { getTabContentBottomPadding } from '@/constants/layout-metrics';
@@ -38,6 +40,8 @@ function FeedHome({ token }: { token: string }) {
   const { swipe, refresh: refreshFeed } = feed;
   const { openArticle } = detail;
   const [mode, setMode] = useState<FeedMode>('cards');
+  const feedbackX = useSharedValue(0);
+  const feedbackY = useSharedValue(0);
   const hasItems = feed.items.length > 0;
   const feedbackDisabled = feed.isReacting || feed.loading === 'refresh';
   const deckDisabled = feedbackDisabled || detail.sheetVisible;
@@ -79,6 +83,7 @@ function FeedHome({ token }: { token: string }) {
     <SafeAreaView style={[styles.safeArea, { backgroundColor: palette.surface }]}>
       <StatusBar barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'} />
       <AmbientBackground variant="home" />
+      <FeedSwipeBackdrop dragX={feedbackX} dragY={feedbackY} />
       <TopBar
         variant="explore"
         title="为你推荐"
@@ -105,6 +110,8 @@ function FeedHome({ token }: { token: string }) {
               onSwipe={handleSwipe}
               onOpen={handleOpen}
               disabled={deckDisabled}
+              feedbackX={feedbackX}
+              feedbackY={feedbackY}
             />
           ) : (
             <FeedList
