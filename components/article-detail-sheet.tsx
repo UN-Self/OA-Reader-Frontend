@@ -1,5 +1,6 @@
 ﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Animated,
   Dimensions,
@@ -26,6 +27,9 @@ type ArticleDetailSheetProps = {
   visible: boolean;
   article: Article | null;
   detail: ArticleDetail | null;
+  isLoading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   onClose: () => void;
 };
 
@@ -221,6 +225,9 @@ export function ArticleDetailSheet({
   visible,
   article,
   detail,
+  isLoading = false,
+  error = null,
+  onRetry,
   onClose,
 }: ArticleDetailSheetProps) {
   const isWeb = Platform.OS === 'web';
@@ -263,7 +270,7 @@ export function ArticleDetailSheet({
   const displayContent = useMemo(() => {
     const normalized = normalizeParagraphs(detail?.content || '');
     const cleaned = stripAttachmentLines(normalized);
-    return cleaned || '暂无正文内容，稍后再试。';
+    return cleaned || '暂无正文内容';
   }, [detail?.content]);
   const handleOpenAttachment = useCallback(async (url: string) => {
     if (!url) {
@@ -370,8 +377,31 @@ export function ArticleDetailSheet({
             </LinearGradient>
 
             <View style={styles.detailContentWrap}>
-              <Text style={styles.detailLead}>各部门、各单位：</Text>
-              <Text style={styles.detailContent}>{displayContent}</Text>
+              {isLoading ? (
+                <View style={styles.contentState}>
+                  <ActivityIndicator size="small" color={palette.gold400} />
+                  <Text style={styles.contentStateText}>正在加载正文...</Text>
+                </View>
+              ) : error ? (
+                <View style={styles.contentState}>
+                  <Text style={styles.contentErrorTitle}>正文加载失败</Text>
+                  <Text style={styles.contentErrorText}>{error}</Text>
+                  {onRetry ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={onRetry}
+                      style={({ pressed }) => [
+                        styles.retryButton,
+                        pressed && styles.retryButtonPressed,
+                      ]}
+                    >
+                      <Text style={styles.retryButtonText}>重新加载</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : (
+                <Text style={styles.detailContent}>{displayContent}</Text>
+              )}
             </View>
 
             {hasAttachments && (
@@ -592,16 +622,46 @@ function createStyles(colors: Palette, colorScheme: 'light' | 'dark') {
     detailContentWrap: {
       marginTop: 4,
     },
-    detailLead: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: colors.stone900,
-      marginBottom: 8,
-    },
     detailContent: {
       fontSize: 13,
       lineHeight: 22,
       color: colors.stone600,
+    },
+    contentState: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 10,
+      paddingVertical: 32,
+    },
+    contentStateText: {
+      fontSize: 12,
+      color: colors.stone500,
+    },
+    contentErrorTitle: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.stone800,
+    },
+    contentErrorText: {
+      fontSize: 12,
+      color: colors.stone500,
+      textAlign: 'center',
+    },
+    retryButton: {
+      marginTop: 2,
+      paddingHorizontal: 18,
+      paddingVertical: 10,
+      borderRadius: 999,
+      backgroundColor: colors.gold300,
+    },
+    retryButtonPressed: {
+      opacity: 0.8,
+      transform: [{ scale: 0.98 }],
+    },
+    retryButtonText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.stone900,
     },
     attachmentsSection: {
       marginTop: 22,

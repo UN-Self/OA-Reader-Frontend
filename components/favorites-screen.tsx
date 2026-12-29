@@ -19,12 +19,13 @@ import { TopBar } from '@/components/top-bar';
 import { getTabContentBottomPadding } from '@/constants/layout-metrics';
 import type { Palette } from '@/constants/palette';
 import { shadows } from '@/constants/shadows';
+import { useArticleDetail } from '@/hooks/use-article-detail';
 import { useAuthToken } from '@/hooks/use-auth-token';
 import { useFavorites } from '@/hooks/use-favorites';
 import { usePalette } from '@/hooks/use-palette';
 import { fetchArticleDetail } from '@/services/articles';
 import { getCachedArticleDetail, setCachedArticleDetail } from '@/storage/article-storage';
-import type { Article, ArticleDetail } from '@/types/article';
+import type { Article } from '@/types/article';
 import { mapWithConcurrencyLimit } from '@/utils/async-batch';
 import { getAttachmentsCount, getPriority } from '@/utils/article';
 import { formatDateLabel } from '@/utils/date';
@@ -51,9 +52,16 @@ export function FavoritesScreen({
 
   const [favoriteArticles, setFavoriteArticles] = useState<Article[]>([]);
   const [isResolvingArticles, setIsResolvingArticles] = useState(false);
-  const [activeArticle, setActiveArticle] = useState<Article | null>(null);
-  const [activeDetail, setActiveDetail] = useState<ArticleDetail | null>(null);
-  const [sheetVisible, setSheetVisible] = useState(false);
+  const {
+    activeArticle,
+    activeDetail,
+    sheetVisible,
+    isLoading: isDetailLoading,
+    error: detailError,
+    openArticle,
+    closeArticle,
+    retryDetail,
+  } = useArticleDetail(token);
 
   const shouldShowErrorState = !!error && !isLoaded;
 
@@ -109,33 +117,15 @@ export function FavoritesScreen({
   }, [articleIds, token]);
 
   const handleOpenArticle = useCallback(
-    async (article: Article) => {
-      setActiveArticle(article);
-      setSheetVisible(true);
-
-      const cached = await getCachedArticleDetail(article.id);
-      if (cached) {
-        setActiveDetail(cached);
-        return;
-      }
-
-      setActiveDetail(null);
-      try {
-        const detail = await fetchArticleDetail(article.id, token);
-        setActiveDetail(detail);
-        await setCachedArticleDetail(detail);
-      } catch {
-        setActiveDetail(null);
-      }
+    (article: Article) => {
+      void openArticle(article);
     },
-    [token]
+    [openArticle]
   );
 
   const handleCloseArticle = useCallback(() => {
-    setSheetVisible(false);
-    setActiveArticle(null);
-    setActiveDetail(null);
-  }, []);
+    closeArticle();
+  }, [closeArticle]);
 
   const handleToggleFavorite = useCallback(
     async (article: Article) => {
@@ -228,6 +218,9 @@ export function FavoritesScreen({
         visible={sheetVisible}
         article={activeArticle}
         detail={activeDetail}
+        isLoading={isDetailLoading}
+        error={detailError}
+        onRetry={retryDetail}
         onClose={handleCloseArticle}
       />
     </SafeAreaView>
