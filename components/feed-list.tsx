@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo } from 'react';
-import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import React, { useCallback, useMemo, useRef } from 'react';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, View, type ViewToken } from 'react-native';
 
 import { FeedCard } from '@/components/feed-card';
 import { Heart, X } from '@/components/icons';
@@ -13,12 +13,53 @@ type FeedListProps = {
   items: readonly FeedItem[];
   onOpen: (item: FeedItem) => void;
   onSwipe: (item: FeedItem, direction: FeedSwipeDirection) => void;
+  onLoadMore?: () => void;
+  hasMore?: boolean;
+  isLoadingMore?: boolean;
   disabled?: boolean;
 };
 
-export function FeedList({ items, onOpen, onSwipe, disabled = false }: FeedListProps) {
+const PREFETCH_REMAINING = 15;
+
+export function FeedList({
+  items,
+  onOpen,
+  onSwipe,
+  onLoadMore,
+  hasMore = false,
+  isLoadingMore = false,
+  disabled = false,
+}: FeedListProps) {
   const palette = usePalette();
   const styles = useMemo(() => createStyles(palette), [palette]);
+  const itemsCountRef = useRef(items.length);
+  const hasMoreRef = useRef(hasMore);
+  const onLoadMoreRef = useRef(onLoadMore);
+  itemsCountRef.current = items.length;
+  hasMoreRef.current = hasMore;
+  onLoadMoreRef.current = onLoadMore;
+
+  const triggerLoadMore = useCallback(() => {
+    if (hasMoreRef.current) {
+      onLoadMoreRef.current?.();
+    }
+  }, []);
+
+  const handleViewableItemsChanged = useRef(
+    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+      if (!hasMoreRef.current) return;
+      let lastIndex = -1;
+      for (const token of viewableItems) {
+        if (typeof token.index === 'number' && token.index > lastIndex) {
+          lastIndex = token.index;
+        }
+      }
+      if (lastIndex >= Math.max(0, itemsCountRef.current - PREFETCH_REMAINING)) {
+        onLoadMoreRef.current?.();
+      }
+    }
+  ).current;
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 50 }).current;
 
   const renderItem = useCallback(
     ({ item }: { item: FeedItem }) => (
@@ -31,6 +72,7 @@ export function FeedList({ items, onOpen, onSwipe, disabled = false }: FeedListP
         >
           <FeedCard
             item={item}
+            summaryLines={3}
             actions={
               <>
                 <Pressable
@@ -82,6 +124,17 @@ export function FeedList({ items, onOpen, onSwipe, disabled = false }: FeedListP
       showsVerticalScrollIndicator={false}
       style={styles.list}
       contentContainerStyle={styles.listContent}
+      onViewableItemsChanged={handleViewableItemsChanged}
+      viewabilityConfig={viewabilityConfig}
+      onEndReached={triggerLoadMore}
+      onEndReachedThreshold={0.3}
+      ListFooterComponent={
+        isLoadingMore ? (
+          <View style={styles.footerLoading}>
+            <ActivityIndicator size="small" color={palette.gold400} />
+          </View>
+        ) : null
+      }
     />
   );
 }
@@ -116,6 +169,10 @@ function createStyles(colors: Palette) {
     actionPressed: {
       opacity: 0.6,
       transform: [{ scale: 0.96 }],
+    },
+    footerLoading: {
+      paddingVertical: 16,
+      alignItems: 'center',
     },
   });
 }

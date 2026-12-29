@@ -278,6 +278,9 @@ function FeedHome({ token }: { token: string }) {
                   items={feed.items}
                   onOpen={handleOpen}
                   onSwipe={handleListSwipe}
+                  onLoadMore={feed.loadMore}
+                  hasMore={feed.hasMore}
+                  isLoadingMore={feed.loading === 'more'}
                   disabled={feedbackDisabled}
                 />
               )}
