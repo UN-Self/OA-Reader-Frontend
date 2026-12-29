@@ -14,6 +14,8 @@ type FeedState = {
   error: string | null;
 };
 
+const PREFETCH_REMAINING = 15;
+
 const REACTIONS: Record<SwipeDecision, FeedReaction> = {
   left: { action: 'dislike', polarity: 'negative' },
   right: { action: 'like', polarity: 'positive' },
@@ -80,8 +82,14 @@ export function useFeed(token: string) {
 
   const items = useMemo(() => state.entries.filter((entry) => entry.decision === null).map((entry) => entry.item), [state.entries]);
 
+  const loadMore = useCallback(() => {
+    if (state.hasMore && !state.loading && !state.error && !isReacting) {
+      void loadPage('more', state.nextOffset);
+    }
+  }, [state.hasMore, state.loading, state.error, state.nextOffset, isReacting, loadPage]);
+
   useEffect(() => {
-    if (items.length <= 3 && state.hasMore && !state.loading && !state.error && !isReacting) {
+    if (items.length <= PREFETCH_REMAINING && state.hasMore && !state.loading && !state.error && !isReacting) {
       void loadPage('more', state.nextOffset);
     }
   }, [items.length, state.hasMore, state.loading, state.error, state.nextOffset, isReacting, loadPage]);
@@ -123,5 +131,14 @@ export function useFeed(token: string) {
     }
   }, [items, token]);
 
-  return { items, loading: state.loading, error: state.error, hasMore: state.hasMore, isReacting, refresh, swipe };
+  return {
+    items,
+    loading: state.loading,
+    error: state.error,
+    hasMore: state.hasMore,
+    isReacting,
+    refresh,
+    swipe,
+    loadMore,
+  };
 }

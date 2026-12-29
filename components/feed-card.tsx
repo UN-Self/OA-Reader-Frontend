@@ -6,7 +6,15 @@ import { usePalette } from '@/hooks/use-palette';
 import { shadows } from '@/constants/shadows';
 import type { FeedItem } from '@/services/feed';
 
-export function FeedCard({ item, actions }: { item: FeedItem; actions?: React.ReactNode }) {
+export function FeedCard({
+  item,
+  actions,
+  summaryLines,
+}: {
+  item: FeedItem;
+  actions?: React.ReactNode;
+  summaryLines?: number;
+}) {
   const palette = usePalette();
 
   return (
@@ -19,7 +27,7 @@ export function FeedCard({ item, actions }: { item: FeedItem; actions?: React.Re
       </View>
       <Text numberOfLines={3} style={[styles.title, { color: palette.stone900 }]}>{item.title}</Text>
       <View style={[styles.divider, { backgroundColor: palette.stone100 }]} />
-      <Text style={[styles.summary, { color: palette.stone700 }]}>{item.summary || '暂无摘要'}</Text>
+      <Text numberOfLines={summaryLines} style={[styles.summary, { color: palette.stone700 }]}>{item.summary || '暂无摘要'}</Text>
       <View style={styles.footer}>
         {!!item.reason && <Text numberOfLines={1} style={[styles.reason, { color: palette.gold600 }]}>{item.reason}</Text>}
         {!!actions && <View style={styles.actions}>{actions}</View>}
