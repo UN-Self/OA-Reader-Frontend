@@ -332,6 +332,9 @@ function FeedHome({ token }: { token: string }) {
         visible={detail.sheetVisible}
         article={detail.activeArticle}
         detail={detail.activeDetail}
+        isLoading={detail.isLoading}
+        error={detail.error}
+        onRetry={detail.retryDetail}
         onClose={detail.closeArticle}
       />
     </SafeAreaView>
